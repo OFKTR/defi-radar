@@ -594,8 +594,49 @@ def finish_shadow(state, mint):
 
 # ---------------------------------------------------------------- 2) tarama
 
-def refresh_pools(state, cfg, gt, cache):
+DS_HEADERS = {"User-Agent": "defi-radar/2.3"}
+
+
+def ds_get(url):
+    try:
+        r = requests.get(url, headers=DS_HEADERS, timeout=20)
+        if r.status_code == 200:
+            return r.json()
+    except (requests.RequestException, ValueError):
+        pass
+    return None
+
+
+def ds_discover(state):
+    """DexScreener'dan yeni/ilgi goren Solana coinleri (GeckoTerminal limitini harcamaz)."""
+    mints = []
+    for url in ("https://api.dexscreener.com/token-profiles/latest/v1",
+                "https://api.dexscreener.com/token-boosts/latest/v1",
+                "https://api.dexscreener.com/token-boosts/top/v1"):
+        for t in ds_get(url) or []:
+            if isinstance(t, dict) and t.get("chainId") == "solana" and t.get("tokenAddress"):
+                mints.append(t["tokenAddress"])
+    mints = list(dict.fromkeys(mints))[:90]
     pools = {}
+    for i in range(0, len(mints), 30):
+        for pr in ds_get("https://api.dexscreener.com/tokens/v1/solana/" + ",".join(mints[i:i+30])) or []:
+            if not isinstance(pr, dict) or pr.get("chainId") != "solana" or not pr.get("pairAddress"):
+                continue
+            created = pr.get("pairCreatedAt")
+            p = {"pool": pr["pairAddress"], "name": f"{(pr.get('baseToken') or {}).get('symbol', '?')} / {(pr.get('quoteToken') or {}).get('symbol', '?')}",
+                 "base": (pr.get("baseToken") or {}).get("address"), "quote": (pr.get("quoteToken") or {}).get("address"),
+                 "dex": pr.get("dexId") or "", "price": fnum(pr.get("priceUsd")), "liq": fnum((pr.get("liquidity") or {}).get("usd")),
+                 "vol24": fnum((pr.get("volume") or {}).get("h24")), "vol1": fnum((pr.get("volume") or {}).get("h1")),
+                 "created_ts": int(created / 1000) if created else None}
+            old = pools.get(p["pool"])
+            if not old:
+                pools[p["pool"]] = p
+    funnel(state, "ds_havuz", len(pools))
+    return pools
+
+
+def refresh_pools(state, cfg, gt, cache):
+    pools = ds_discover(state)
     all_sources = [
         (f"/networks/{NETWORK}/trending_pools", {"duration": "5m"}),
         (f"/networks/{NETWORK}/new_pools", {"page": 1}),
@@ -604,10 +645,13 @@ def refresh_pools(state, cfg, gt, cache):
         (f"/networks/{NETWORK}/trending_pools", {"duration": "1h", "page": 2}),
         (f"/networks/{NETWORK}/new_pools", {"page": 3}),
         (f"/networks/{NETWORK}/trending_pools", {"duration": "6h"}),
+        (f"/networks/{NETWORK}/pools", {"sort": "h24_tx_count_desc", "page": 1}),
+        (f"/networks/{NETWORK}/pools", {"sort": "h24_volume_usd_desc", "page": 1}),
+        (f"/networks/{NETWORK}/pools", {"sort": "h24_tx_count_desc", "page": 2}),
     ]
     k = state.get("kaynak_sira", 0)
-    sources = [all_sources[(k + i) % len(all_sources)] for i in range(2)]
-    state["kaynak_sira"] = (k + 2) % len(all_sources)
+    sources = [all_sources[k % len(all_sources)]]
+    state["kaynak_sira"] = (k + 1) % len(all_sources)
     for path, params in sources:
         if time_left(cfg) < 30:
             break
@@ -618,12 +662,16 @@ def refresh_pools(state, cfg, gt, cache):
                 pools[p["pool"]] = p
     max_age = cfg["max_havuz_yasi_gun"] * 86400
     cands = []
+    drop = {"cift": 0, "likidite": 0, "yas": 0}
     for p in pools.values():
         if p["quote"] not in QUOTE_MINTS or not p["base"] or p["base"] in QUOTE_MINTS:
+            drop["cift"] += 1
             continue
         if p["liq"] < cfg["min_likidite_usd"]:
+            drop["likidite"] += 1
             continue
         if p["created_ts"] and now_ts() - p["created_ts"] > max_age:
+            drop["yas"] += 1
             continue
         if p["base"] in state["acik"]:
             continue
@@ -636,7 +684,7 @@ def refresh_pools(state, cfg, gt, cache):
     cands.sort(key=lambda x: (x["vol1"], x["vol24"]), reverse=True)
     funnel(state, "havuz", len(pools))
     funnel(state, "aday_havuz", len(cands))
-    log(f"{len(pools)} havuz alindi, {len(cands)} taranacak aday")
+    log(f"{len(pools)} havuz alindi, {len(cands)} taranacak aday (elenen: cift {drop['cift']}, likidite {drop['likidite']}, yas {drop['yas']})")
     return cands
 
 
