@@ -1,0 +1,49 @@
+{
+ "olusturma": "2026-12-12 02:15 UTC",
+ "nakit_usd": 1000,
+ "baslangic_usd": 1000,
+ "acik": {},
+ "kapali": [],
+ "balinalar": {},
+ "sinyaller": [],
+ "kontrol_cache": {},
+ "havuz_sira": 4,
+ "equity": [
+  [
+   1797041733,
+   1000
+  ]
+ ],
+ "son_calisma": "2026-12-12 02:15 UTC",
+ "log": [
+  "[02:15:06] Basladi. Nakit 1000.00$, acik 0",
+  "[02:15:19] 40 havuz alindi, 2 aday",
+  "[02:15:26] TWO / SOL: 35 buyuk islem, 0 balina adayi",
+  "[02:15:33] ETCHY / SOL: 67 buyuk islem, 0 balina adayi",
+  "[02:15:33] Bitti. GT 5 istek, RPC 0 istek, toplam 1000$",
+  "---"
+ ],
+ "sol_fiyat": 57.68453732231616,
+ "toplam_deger": 1000,
+ "pozisyon_degeri": 0,
+ "ayarlar": {
+  "baslangic_bakiye_usd": 1000,
+  "islem_basi_usd": 50,
+  "ekleme_usd": 25,
+  "max_ekleme": 2,
+  "max_acik_pozisyon": 10,
+  "min_balina_alim_usd": 20000,
+  "min_balina_cuzdan_usd": 200000,
+  "taze_cuzdan_gun": 14,
+  "min_likidite_usd": 30000,
+  "max_havuz_yasi_gun": 30,
+  "max_top10_yuzde": 60,
+  "komisyon_yuzde": 1.0,
+  "max_tutma_gun": 14,
+  "rug_likidite_dusus_yuzde": 70,
+  "stop_loss_yuzde": 0,
+  "havuz_tarama_sayisi": 4,
+  "gt_istek_arasi_saniye": 6.5,
+  "max_calisma_saniye": 420
+ }
+}
