@@ -1,23 +1,22 @@
 #!/usr/bin/env python3
 """
-DeFi Radar - Solana balina kopyalama botu (SANAL PARA)
+DeFi Radar v2 - Solana balina kopyalama botu (SANAL PARA)
 
-Mantik:
-  1. GeckoTerminal'den Solana'daki yeni ve trend havuzlari al.
-  2. Bu havuzlarda buyuk alim yapan cuzdanlari bul.
-  3. Cuzdani incele: ne kadar parasi var, ne kadar yeni, coini hala tutuyor mu.
-  4. Coini incele: honeypot mu, mint/freeze yetkisi acik mi, top10 payi, likidite,
-     CoinGecko'da (yani buyuk borsalarda) var mi.
-  5. Hepsi gecerse SANAL para ile al.
-  6. Her calismada balinanin elindeki coin miktarini kontrol et:
-     balina %30 satarsa bot da %30 satar, hepsini satarsa bot da cikar.
-     Balina ekleme yaparsa bot da (sinirli sayida) ekler.
+Her GitHub Actions calismasi ~7,5 dakika surer ve bu surede dongu halinde:
+  * acik pozisyonlari ~60 saniyede bir kontrol eder (balina satisi, kar alma, stoplar)
+  * Solana'daki trend ve yeni havuzlari tarar, buyuk alim yapan cuzdanlari bulur
+  * coin + cuzdan + giris fiyati filtrelerinden gecenlere guven puani verir
+  * puana gore 6$ / 10$ / 15$ sanal alim yapar
+  * elenen ve parasizliktan kacirilan sinyalleri 48 saat golgede izler (filtre karnesi)
+  * her balinanin karnesini tutar; zarar ettiren balinayi bir daha kopyalamaz
 
-GitHub Actions ile 10 dakikada bir calisir. Gercek para YOK, cuzdan anahtari YOK.
+Gercek para YOK, cuzdan anahtari YOK.
 """
 
 import csv
 import json
+import math
+import re
 import os
 import sys
 import time
@@ -32,7 +31,7 @@ STATE_PATH = os.path.join(DATA_DIR, "state.json")
 TRADES_CSV = os.path.join(DATA_DIR, "islemler.csv")
 
 GT_BASE = "https://api.geckoterminal.com/api/v2"
-GT_HEADERS = {"Accept": "application/json;version=20230302", "User-Agent": "defi-radar/1.0"}
+GT_HEADERS = {"Accept": "application/json;version=20230302", "User-Agent": "defi-radar/2.0"}
 NETWORK = "solana"
 
 SOL_MINT = "So11111111111111111111111111111111111111112"
@@ -42,24 +41,48 @@ QUOTE_MINTS = {SOL_MINT, USDC_MINT, USDT_MINT}
 
 DEFAULT_CONFIG = {
     "baslangic_bakiye_usd": 100,
-    "islem_basi_usd": 50,
-    "ekleme_usd": 25,
+    # pozisyon buyuklugu (guven puanina gore)
+    "islem_dusuk_usd": 6,
+    "islem_orta_usd": 10,
+    "islem_yuksek_usd": 15,
+    "min_guven_puani": 40,
+    "orta_guven_puani": 58,
+    "yuksek_guven_puani": 75,
+    "nakit_rezerv_yuzde": 15,
+    "ekleme_usd": 5,
     "max_ekleme": 2,
-    "max_acik_pozisyon": 10,
+    "max_acik_pozisyon": 6,
+    # balina tanimi
     "min_balina_alim_usd": 20000,
     "min_balina_cuzdan_usd": 200000,
     "taze_cuzdan_gun": 14,
+    "balina_son_alim_saat": 4,
+    "max_balina_satis_orani": 0.35,
+    "min_balina_tutma_orani": 0.7,
+    # coin filtreleri
     "min_likidite_usd": 30000,
     "max_havuz_yasi_gun": 30,
-    "max_top10_yuzde": 60,
+    "max_top10_yuzde": 50,
+    "max_gelistirici_yuzde": 15,
+    "min_gt_puani": 15,
+    "max_kovalama_yuzde": 40,
+    # cikislar
+    "kar_al_kat": 2.0,
+    "kar_al_oran": 0.5,
+    "iz_suren_baslangic_kat": 1.6,
+    "iz_suren_dusus_yuzde": 35,
+    "stop_loss_yuzde": 50,
+    "rug_likidite_dusus_yuzde": 60,
+    "max_tutma_gun": 10,
+    # masraf
     "komisyon_yuzde": 1.0,
     "sabit_islem_ucreti_usd": 0.05,
-    "max_tutma_gun": 14,
-    "rug_likidite_dusus_yuzde": 70,
-    "stop_loss_yuzde": 0,
-    "havuz_tarama_sayisi": 4,
+    # calisma
     "gt_istek_arasi_saniye": 6.5,
-    "max_calisma_saniye": 420,
+    "pozisyon_kontrol_saniye": 60,
+    "havuz_yenileme_saniye": 180,
+    "max_calisma_saniye": 450,
+    "golge_takip_saat": 48,
 }
 
 START_TIME = time.time()
@@ -84,9 +107,19 @@ def fnum(x, default=0.0):
     try:
         if x is None:
             return default
-        return float(x)
+        v = float(x)
+        return v if math.isfinite(v) else default
     except (TypeError, ValueError):
         return default
+
+
+def parse_iso(s):
+    if not s:
+        return None
+    try:
+        return int(datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return None
 
 
 def load_json(path, default):
@@ -101,7 +134,7 @@ def save_json(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
+        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
     os.replace(tmp, path)
 
 
@@ -111,10 +144,24 @@ def load_config():
     return cfg
 
 
+def time_left(cfg):
+    return cfg["max_calisma_saniye"] - (time.time() - START_TIME)
+
+
+def money(v):
+    """Turkce para bicimi: 62.400$"""
+    return f"{v:,.0f}$".replace(",", ".")
+
+
+def money2(v):
+    s = f"{abs(v):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return ("-" if v < 0 else "") + s + "$"
+
+
 # ---------------------------------------------------------------- HTTP
 
 class GT:
-    """GeckoTerminal - ucretsiz, dakikada ~10 istek. Istekler arasi bekler."""
+    """GeckoTerminal ucretsiz API: dakikada ~10 istek."""
 
     def __init__(self, gap):
         self.gap = gap
@@ -122,7 +169,7 @@ class GT:
         self.calls = 0
 
     def get(self, path, params=None):
-        for attempt in range(3):
+        for _ in range(3):
             wait = self.gap - (time.time() - self.last)
             if wait > 0:
                 time.sleep(wait)
@@ -131,7 +178,7 @@ class GT:
             try:
                 r = requests.get(GT_BASE + path, params=params, headers=GT_HEADERS, timeout=20)
             except requests.RequestException as e:
-                log(f"GT ag hatasi {path}: {e}")
+                log(f"GT ag hatasi: {e}")
                 time.sleep(5)
                 continue
             if r.status_code == 429:
@@ -173,7 +220,7 @@ class RPC:
                     continue
                 j = r.json()
                 if "error" in j:
-                    log(f"RPC hata {method}: {j['error']}")
+                    log(f"RPC hata {method}: {str(j['error'])[:120]}")
                     return None
                 return j.get("result")
             except (requests.RequestException, ValueError) as e:
@@ -183,9 +230,7 @@ class RPC:
 
     def sol_balance(self, owner):
         res = self.call("getBalance", [owner])
-        if not res:
-            return None
-        return res.get("value", 0) / 1e9
+        return res.get("value", 0) / 1e9 if res else None
 
     def token_balance(self, owner, mint):
         res = self.call("getTokenAccountsByOwner", [owner, {"mint": mint}, {"encoding": "jsonParsed"}])
@@ -200,14 +245,12 @@ class RPC:
         return total
 
     def wallet_age(self, owner):
-        """(islem_sayisi, ilk_islem_ts). 1000+ islemi varsa eski cuzdan say."""
         res = self.call("getSignaturesForAddress", [owner, {"limit": 1000}])
         if res is None:
             return None, None
         if len(res) >= 1000:
             return 1000, None
-        first = res[-1].get("blockTime") if res else None
-        return len(res), first
+        return len(res), (res[-1].get("blockTime") if res else None)
 
 
 # ---------------------------------------------------------------- Telegram
@@ -219,8 +262,7 @@ def telegram(text):
         return
     try:
         requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                      json={"chat_id": chat, "text": text, "parse_mode": "HTML",
-                            "disable_web_page_preview": True}, timeout=15)
+                      json={"chat_id": chat, "text": text, "disable_web_page_preview": True}, timeout=15)
     except requests.RequestException:
         pass
 
@@ -237,13 +279,6 @@ def rel_addr(item, key):
 
 def parse_pool(item):
     a = item.get("attributes", {})
-    created = a.get("pool_created_at")
-    created_ts = None
-    if created:
-        try:
-            created_ts = int(datetime.fromisoformat(created.replace("Z", "+00:00")).timestamp())
-        except ValueError:
-            pass
     return {
         "pool": a.get("address"),
         "name": a.get("name", ""),
@@ -253,7 +288,8 @@ def parse_pool(item):
         "price": fnum(a.get("base_token_price_usd")),
         "liq": fnum(a.get("reserve_in_usd")),
         "vol24": fnum((a.get("volume_usd") or {}).get("h24")),
-        "created_ts": created_ts,
+        "vol1": fnum((a.get("volume_usd") or {}).get("h1")),
+        "created_ts": parse_iso(a.get("pool_created_at")),
     }
 
 
@@ -267,27 +303,37 @@ def short(addr):
     return f"{addr[:4]}...{addr[-4:]}" if addr and len(addr) > 10 else (addr or "?")
 
 
-def solscan(addr):
-    return f"https://solscan.io/account/{addr}"
+def authority_open(val):
+    if val is None:
+        return False
+    return str(val).strip().lower() not in ("", "no", "none", "null", "false", "renounced", "0")
 
 
 # ---------------------------------------------------------------- durum
 
 def new_state(cfg):
     return {
+        "surum": 2,
         "olusturma": iso(),
         "nakit_usd": cfg["baslangic_bakiye_usd"],
         "baslangic_usd": cfg["baslangic_bakiye_usd"],
-        "acik": {},
-        "kapali": [],
-        "balinalar": {},
-        "sinyaller": [],
-        "kontrol_cache": {},
-        "havuz_sira": 0,
-        "equity": [],
-        "son_calisma": None,
-        "log": [],
+        "acik": {}, "kapali": [], "balinalar": {}, "karne": {},
+        "sinyaller": [], "golge": {}, "kontrol_cache": {},
+        "havuz_sira": 0, "equity": [], "huni": {}, "log": [],
     }
+
+
+def migrate(state, cfg):
+    state.setdefault("surum", 1)
+    for k, v in (("karne", {}), ("golge", {}), ("huni", {}), ("balinalar", {}), ("kontrol_cache", {})):
+        state.setdefault(k, v)
+    for p in state["acik"].values():
+        p.setdefault("guven", 50)
+        p.setdefault("kar_alindi", False)
+        p.setdefault("zirve_deger", p.get("maliyet_usd", 0))
+        p.setdefault("ort_maliyet_fiyat", p.get("giris_fiyat", 0))
+    state["surum"] = 2
+    return state
 
 
 def record_trade(row):
@@ -300,29 +346,37 @@ def record_trade(row):
         w.writerow(row)
 
 
-def add_signal(state, kind, text, extra=None):
+def add_signal(state, kind, text, extra=None, notify=True):
     s = {"zaman": iso(), "ts": now_ts(), "tur": kind, "mesaj": text}
     if extra:
         s.update(extra)
     state["sinyaller"].insert(0, s)
-    state["sinyaller"] = state["sinyaller"][:300]
+    state["sinyaller"] = state["sinyaller"][:400]
+    log(text.split("\n")[0])
+    if notify:
+        telegram(text)
 
 
-# ---------------------------------------------------------------- islemler (sanal)
+def funnel(state, key, n=1):
+    state["huni"][key] = state["huni"].get(key, 0) + n
+
+
+# ---------------------------------------------------------------- sanal islemler
 
 def paper_buy(state, cfg, pos, usd, price, liq, reason):
     usd = min(usd, state["nakit_usd"])
-    fee = cfg.get("sabit_islem_ucreti_usd", 0)
+    fee = cfg["sabit_islem_ucreti_usd"]
     if usd < 1 or price <= 0 or usd <= fee:
         return 0.0
-    cost_factor = 1 + cfg["komisyon_yuzde"] / 100 + price_impact(usd, liq)
-    eff_price = price * cost_factor
+    eff_price = price * (1 + cfg["komisyon_yuzde"] / 100 + price_impact(usd, liq))
     tokens = (usd - fee) / eff_price
     state["nakit_usd"] -= usd
     pos["tokens"] += tokens
     pos["toplam_alinan_token"] += tokens
     pos["maliyet_usd"] += usd
     pos["toplam_yatirilan"] += usd
+    pos["ort_maliyet_fiyat"] = pos["maliyet_usd"] / pos["tokens"] if pos["tokens"] else eff_price
+    pos["zirve_deger"] = max(pos.get("zirve_deger", 0), pos["tokens"] * price)
     record_trade([iso(), "AL", pos["sembol"], pos["mint"], f"{tokens:.6f}", f"{eff_price:.10g}", f"{usd:.2f}", "", reason])
     return tokens
 
@@ -333,7 +387,7 @@ def paper_sell(state, cfg, pos, tokens, price, liq, reason):
         return 0.0
     gross = tokens * price
     net = gross * max(0.0, 1 - cfg["komisyon_yuzde"] / 100 - price_impact(gross, liq))
-    net = max(0.0, net - cfg.get("sabit_islem_ucreti_usd", 0))
+    net = max(0.0, net - cfg["sabit_islem_ucreti_usd"])
     share = tokens / pos["tokens"] if pos["tokens"] > 0 else 1
     cost_part = pos["maliyet_usd"] * share
     pnl = net - cost_part
@@ -342,8 +396,8 @@ def paper_sell(state, cfg, pos, tokens, price, liq, reason):
     pos["maliyet_usd"] -= cost_part
     pos["gerceklesen_kar"] += pnl
     pos["satis_usd"] += net
-    eff = net / tokens if tokens else 0
-    record_trade([iso(), "SAT", pos["sembol"], pos["mint"], f"{tokens:.6f}", f"{eff:.10g}", f"{net:.2f}", f"{pnl:.2f}", reason])
+    record_trade([iso(), "SAT", pos["sembol"], pos["mint"], f"{tokens:.6f}",
+                  f"{(net / tokens if tokens else 0):.10g}", f"{net:.2f}", f"{pnl:.2f}", reason])
     return net
 
 
@@ -356,91 +410,104 @@ def close_position(state, mint, reason):
         "acilis": pos["acilis"], "kapanis": iso(), "acilis_ts": pos["acilis_ts"], "kapanis_ts": now_ts(),
         "yatirilan_usd": round(invested, 2), "donen_usd": round(pos["satis_usd"], 2),
         "kar_usd": round(pnl, 2), "kar_yuzde": round(100 * pnl / invested, 1) if invested else 0,
-        "balinalar": list(pos["balinalar"].keys()), "sebep": reason,
+        "guven": pos.get("guven"), "balinalar": list(pos["balinalar"].keys()), "sebep": reason,
     })
     state["kapali"] = state["kapali"][:500]
-    emoji = "🟢" if pnl >= 0 else "🔴"
-    msg = f"{emoji} KAPANDI {pos['sembol']}: {pnl:+.2f}$ ({reason})"
-    add_signal(state, "kapat", msg, {"mint": mint})
-    telegram(msg)
-    log(msg)
+    # balina karnesi
+    for w in pos["balinalar"]:
+        k = state["karne"].setdefault(w, {"kazanc": 0, "kayip": 0, "kar_usd": 0.0})
+        k["kazanc" if pnl > 0 else "kayip"] += 1
+        k["kar_usd"] = round(k["kar_usd"] + pnl / max(1, len(pos["balinalar"])), 2)
+    sign = "🟢" if pnl >= 0 else "🔴"
+    add_signal(state, "kapat", f"{sign} KAPANDI {pos['sembol']}: {'+' if pnl >= 0 else ''}{money2(pnl)} ({reason})",
+               {"mint": mint, "kar": round(pnl, 2)})
 
 
-# ---------------------------------------------------------------- 1) acik pozisyonlari yonet
+# ---------------------------------------------------------------- 1) acik pozisyonlar
 
-def manage_positions(state, cfg, gt, rpc):
-    if not state["acik"]:
-        return
-    mints = list(state["acik"].keys())
-    pools = [state["acik"][m]["havuz"] for m in mints]
+def fetch_pools_multi(gt, pools):
     info = {}
+    pools = [p for p in dict.fromkeys(pools) if p]
     for i in range(0, len(pools), 30):
         res = gt.get(f"/networks/{NETWORK}/pools/multi/{','.join(pools[i:i+30])}")
         for item in (res or {}).get("data", []):
             p = parse_pool(item)
             info[p["pool"]] = p
+    return info
 
-    for mint in mints:
+
+def manage_positions(state, cfg, gt, rpc):
+    shadow_pools = [g["havuz"] for g in state["golge"].values()]
+    pos_pools = [p["havuz"] for p in state["acik"].values()]
+    if not pos_pools and not shadow_pools:
+        return
+    info = fetch_pools_multi(gt, pos_pools + shadow_pools)
+    update_shadows(state, cfg, info)
+
+    for mint in list(state["acik"].keys()):
         pos = state["acik"][mint]
         p = info.get(pos["havuz"])
         if not p or p["price"] <= 0:
-            log(f"{pos['sembol']}: fiyat alinamadi, atlaniyor")
             continue
         price, liq = p["price"], p["liq"]
-        pos["son_fiyat"] = price
-        pos["son_likidite"] = liq
-        pos["guncelleme"] = iso()
+        pos.update({"son_fiyat": price, "son_likidite": liq, "guncelleme": iso()})
+        value = pos["tokens"] * price
+        pos["zirve_deger"] = max(pos.get("zirve_deger", 0), value)
+        pos["zirve_fiyat"] = max(pos.get("zirve_fiyat", 0), price)
 
-        # rug kontrolu: likidite cok dustuyse hemen cik
+        # 1. rug
         if pos["giris_likidite"] > 0 and liq < pos["giris_likidite"] * (1 - cfg["rug_likidite_dusus_yuzde"] / 100):
-            paper_sell(state, cfg, pos, pos["tokens"], price, liq, "likidite cekildi (rug)")
+            paper_sell(state, cfg, pos, pos["tokens"], price, liq, "likidite cekildi")
             close_position(state, mint, "likidite çekildi (rug şüphesi)")
             continue
-
-        # stop loss (0 = kapali)
-        value = pos["tokens"] * price
-        if cfg["stop_loss_yuzde"] > 0 and pos["maliyet_usd"] > 0:
-            if value < pos["maliyet_usd"] * (1 - cfg["stop_loss_yuzde"] / 100):
-                paper_sell(state, cfg, pos, pos["tokens"], price, liq, "stop loss")
-                close_position(state, mint, "stop loss")
-                continue
-
-        # max tutma suresi
+        # 2. stop loss
+        if cfg["stop_loss_yuzde"] > 0 and pos["maliyet_usd"] > 0 and value < pos["maliyet_usd"] * (1 - cfg["stop_loss_yuzde"] / 100):
+            paper_sell(state, cfg, pos, pos["tokens"], price, liq, "stop loss")
+            close_position(state, mint, f"stop-loss (%{cfg['stop_loss_yuzde']} zarar)")
+            continue
+        # 3. iz suren stop: buyuk kardan sonra zirveden sert dusus
+        if (pos["zirve_fiyat"] >= pos["ort_maliyet_fiyat"] * cfg["iz_suren_baslangic_kat"]
+                and price < pos["zirve_fiyat"] * (1 - cfg["iz_suren_dusus_yuzde"] / 100)):
+            paper_sell(state, cfg, pos, pos["tokens"], price, liq, "iz suren stop")
+            close_position(state, mint, f"zirveden %{cfg['iz_suren_dusus_yuzde']} düştü, kâr korundu")
+            continue
+        # 4. sure
         if now_ts() - pos["acilis_ts"] > cfg["max_tutma_gun"] * 86400:
             paper_sell(state, cfg, pos, pos["tokens"], price, liq, "sure doldu")
             close_position(state, mint, f"{cfg['max_tutma_gun']} gün doldu")
             continue
+        # 5. kar al: fiyat maliyetin 2 katina cikinca yarisini sat (ana para cebe)
+        if not pos["kar_alindi"] and price >= pos["ort_maliyet_fiyat"] * cfg["kar_al_kat"]:
+            net = paper_sell(state, cfg, pos, pos["tokens"] * cfg["kar_al_oran"], price, liq, "kar al")
+            pos["kar_alindi"] = True
+            pos["toplam_alinan_token"] *= (1 - cfg["kar_al_oran"])
+            add_signal(state, "karal", f"💰 KÂR ALINDI {pos['sembol']}: fiyat {cfg['kar_al_kat']:g} kat oldu, "
+                                     f"yarısı satıldı → {money2(net)}. Kalanı balinayla devam ediyor.", {"mint": mint})
 
-        # balinalarin bakiyesini kontrol et
-        cur_sum, peak_sum, ok = 0.0, 0.0, True
-        added = False
+        # 6. balina takibi
+        cur_sum = peak_sum = 0.0
+        added, ok = False, True
         for w, wd in pos["balinalar"].items():
             bal = rpc.token_balance(w, mint)
             if bal is None:
                 ok = False
                 break
-            if bal > wd["zirve"] * 1.3 and wd["zirve"] > 0:
+            if wd["zirve"] > 0 and bal > wd["zirve"] * 1.3:
                 added = True
             wd["simdi"] = bal
             cur_sum += bal
             peak_sum += max(wd["zirve"], bal)
         if not ok or peak_sum <= 0:
             continue
-
         ratio = cur_sum / peak_sum
         pos["balina_oran"] = round(ratio, 3)
 
-        # balina ekleme yaptiysa bot da ekler
-        if added and pos["ekleme_sayisi"] < cfg["max_ekleme"] and ratio > 0.9:
-            got = paper_buy(state, cfg, pos, cfg["ekleme_usd"], price, liq, "balina ekleme yapti")
-            if got > 0:
-                pos["ekleme_sayisi"] += 1
-                # yeni baz: bundan sonra balinanin yeni zirvesine gore oransal takip
-                pos["toplam_alinan_token"] = pos["tokens"]
-                msg = f"➕ EKLEME {pos['sembol']}: balina pozisyonunu büyüttü, {cfg['ekleme_usd']}$ eklendi"
-                add_signal(state, "ekle", msg, {"mint": mint})
-                telegram(msg)
-                log(msg)
+        if added and pos["ekleme_sayisi"] < cfg["max_ekleme"] and ratio > 0.9 and not pos["kar_alindi"]:
+            if price <= pos["ort_maliyet_fiyat"] * (1 + cfg["max_kovalama_yuzde"] / 100) and free_cash(state, cfg) >= cfg["ekleme_usd"]:
+                if paper_buy(state, cfg, pos, cfg["ekleme_usd"], price, liq, "balina ekleme yapti") > 0:
+                    pos["ekleme_sayisi"] += 1
+                    pos["toplam_alinan_token"] = pos["tokens"]
+                    add_signal(state, "ekle", f"➕ EKLEME {pos['sembol']}: balina pozisyonunu büyüttü, bot {money2(cfg['ekleme_usd'])} ekledi", {"mint": mint})
             for wd in pos["balinalar"].values():
                 wd["zirve"] = max(wd["zirve"], wd["simdi"])
             continue
@@ -448,38 +515,75 @@ def manage_positions(state, cfg, gt, rpc):
         for wd in pos["balinalar"].values():
             wd["zirve"] = max(wd["zirve"], wd["simdi"])
 
-        # balina satisi -> ayni oranda sat
         if ratio < 0.05:
-            paper_sell(state, cfg, pos, pos["tokens"], price, liq, "balina tamamen cikti")
+            paper_sell(state, cfg, pos, pos["tokens"], price, liq, "balina cikti")
             close_position(state, mint, "balina tamamen çıktı")
             continue
-
         target = pos["toplam_alinan_token"] * ratio
         if target < pos["tokens"] * 0.97:
-            sell_tokens = pos["tokens"] - target
-            pct = 100 * sell_tokens / pos["tokens"]
-            net = paper_sell(state, cfg, pos, sell_tokens, price, liq, f"balina satti (%{100*(1-ratio):.0f})")
-            msg = f"🔻 KISMİ SATIŞ {pos['sembol']}: balina sattı, bot da %{pct:.0f} sattı → {net:.2f}$"
-            add_signal(state, "sat", msg, {"mint": mint})
-            telegram(msg)
-            log(msg)
+            sell = pos["tokens"] - target
+            pct = 100 * sell / pos["tokens"]
+            net = paper_sell(state, cfg, pos, sell, price, liq, f"balina satti %{100 * (1 - ratio):.0f}")
+            add_signal(state, "sat", f"🔻 KISMİ SATIŞ {pos['sembol']}: balina sattı, bot da %{pct:.0f} sattı → {money2(net)}", {"mint": mint})
 
 
-# ---------------------------------------------------------------- 2) yeni balina ara
+# ---------------------------------------------------------------- golge takip (filtre karnesi)
 
-def discover(state, cfg, gt, rpc):
-    if len(state["acik"]) >= cfg["max_acik_pozisyon"]:
-        log("Maks acik pozisyon dolu, yeni tarama yok")
+def add_shadow(state, cfg, p, sym, kind, reason, score=None):
+    key = p["base"]
+    if key in state["golge"] or key in state["acik"]:
         return
+    state["golge"][key] = {"mint": key, "sembol": sym, "havuz": p["pool"], "tur": kind, "sebep": reason,
+                           "ts": now_ts(), "fiyat": p["price"], "en_yuksek": p["price"], "en_dusuk": p["price"],
+                           "son": p["price"], "guven": score}
+    # en fazla 60 golge
+    if len(state["golge"]) > 60:
+        oldest = sorted(state["golge"].values(), key=lambda g: g["ts"])[0]["mint"]
+        finish_shadow(state, oldest)
 
+
+def update_shadows(state, cfg, info):
+    for mint in list(state["golge"].keys()):
+        g = state["golge"][mint]
+        p = info.get(g["havuz"])
+        if p and p["price"] > 0:
+            g["son"] = p["price"]
+            g["en_yuksek"] = max(g["en_yuksek"], p["price"])
+            g["en_dusuk"] = min(g["en_dusuk"], p["price"])
+        if now_ts() - g["ts"] > cfg["golge_takip_saat"] * 3600:
+            finish_shadow(state, mint)
+
+
+def finish_shadow(state, mint):
+    g = state["golge"].pop(mint, None)
+    if not g or g["fiyat"] <= 0:
+        return
+    hist = state.setdefault("golge_sonuc", [])
+    hist.insert(0, {"sembol": g["sembol"], "tur": g["tur"], "sebep": g["sebep"], "ts": g["ts"], "guven": g.get("guven"),
+                    "son_yuzde": round(100 * (g["son"] / g["fiyat"] - 1), 1),
+                    "max_yuzde": round(100 * (g["en_yuksek"] / g["fiyat"] - 1), 1),
+                    "min_yuzde": round(100 * (g["en_dusuk"] / g["fiyat"] - 1), 1)})
+    state["golge_sonuc"] = hist[:200]
+
+
+# ---------------------------------------------------------------- 2) tarama
+
+def refresh_pools(state, cfg, gt, cache):
     pools = {}
-    for path in (f"/networks/{NETWORK}/trending_pools", f"/networks/{NETWORK}/new_pools"):
-        res = gt.get(path, {"include": "base_token,quote_token"})
+    sources = [
+        (f"/networks/{NETWORK}/trending_pools", {"duration": "1h"}),
+        (f"/networks/{NETWORK}/trending_pools", {"duration": "5m"}),
+        (f"/networks/{NETWORK}/new_pools", {"page": 1}),
+        (f"/networks/{NETWORK}/new_pools", {"page": 2}),
+    ]
+    for path, params in sources:
+        if time_left(cfg) < 30:
+            break
+        res = gt.get(path, params)
         for item in (res or {}).get("data", []):
             p = parse_pool(item)
             if p["pool"]:
                 pools[p["pool"]] = p
-
     max_age = cfg["max_havuz_yasi_gun"] * 86400
     cands = []
     for p in pools.values():
@@ -491,50 +595,66 @@ def discover(state, cfg, gt, rpc):
             continue
         if p["base"] in state["acik"]:
             continue
+        # son 30 dk'da taranmis havuzu tekrar tarama
+        last = cache.get(f"scan:{p['pool']}", {}).get("ts", 0)
+        if now_ts() - last < 1800:
+            continue
         cands.append(p)
-    cands.sort(key=lambda x: x["vol24"], reverse=True)
-    log(f"{len(pools)} havuz alindi, {len(cands)} aday")
-    if not cands:
-        return
+    # once son 1 saatte hacmi en yuksek olanlar
+    cands.sort(key=lambda x: (x["vol1"], x["vol24"]), reverse=True)
+    funnel(state, "havuz", len(pools))
+    funnel(state, "aday_havuz", len(cands))
+    log(f"{len(pools)} havuz alindi, {len(cands)} taranacak aday")
+    return cands
 
-    n = cfg["havuz_tarama_sayisi"]
-    start = state.get("havuz_sira", 0) % len(cands)
-    picked = (cands[start:] + cands[:start])[:n]
-    state["havuz_sira"] = start + n
 
+def scan_pool(state, cfg, gt, rpc, p):
+    cache = state["kontrol_cache"]
+    cache[f"scan:{p['pool']}"] = {"ts": now_ts()}
     min_trade = max(1000, cfg["min_balina_alim_usd"] / 10)
-    for p in picked:
-        if time.time() - START_TIME > cfg["max_calisma_saniye"]:
-            log("Sure siniri, tarama durduruldu")
-            return
-        if len(state["acik"]) >= cfg["max_acik_pozisyon"]:
-            return
-        res = gt.get(f"/networks/{NETWORK}/pools/{p['pool']}/trades",
-                     {"trade_volume_in_usd_greater_than": int(min_trade)})
-        trades = (res or {}).get("data", [])
-        agg = {}
-        for t in trades:
-            a = t.get("attributes", {})
-            w = a.get("tx_from_address")
-            if not w:
-                continue
-            d = agg.setdefault(w, {"buy": 0.0, "sell": 0.0, "son": ""})
-            v = fnum(a.get("volume_in_usd"))
-            if a.get("kind") == "buy":
-                d["buy"] += v
-            else:
-                d["sell"] += v
-            d["son"] = max(d["son"], a.get("block_timestamp") or "")
-        whales = [(w, d) for w, d in agg.items()
-                  if d["buy"] >= cfg["min_balina_alim_usd"] and d["buy"] - d["sell"] >= cfg["min_balina_alim_usd"] * 0.7]
-        whales.sort(key=lambda x: x[1]["buy"], reverse=True)
+    res = gt.get(f"/networks/{NETWORK}/pools/{p['pool']}/trades",
+                 {"trade_volume_in_usd_greater_than": int(min_trade)})
+    trades = (res or {}).get("data", [])
+    funnel(state, "taranan_havuz")
+    mint = p["base"]
+    agg = {}
+    for t in trades:
+        a = t.get("attributes", {})
+        w = a.get("tx_from_address")
+        if not w:
+            continue
+        d = agg.setdefault(w, {"buy": 0.0, "sell": 0.0, "buy_tok": 0.0, "sell_tok": 0.0, "son_alim": 0, "n_buy": 0})
+        v = fnum(a.get("volume_in_usd"))
+        ts = parse_iso(a.get("block_timestamp")) or 0
+        if a.get("kind") == "buy":
+            d["buy"] += v
+            d["n_buy"] += 1
+            d["son_alim"] = max(d["son_alim"], ts)
+            if a.get("to_token_address") == mint:
+                d["buy_tok"] += fnum(a.get("to_token_amount"))
+        else:
+            d["sell"] += v
+            if a.get("from_token_address") == mint:
+                d["sell_tok"] += fnum(a.get("from_token_amount"))
+    whales = []
+    for w, d in agg.items():
+        if d["buy"] < cfg["min_balina_alim_usd"]:
+            continue
+        d["vwap"] = d["buy"] / d["buy_tok"] if d["buy_tok"] > 0 else 0
+        whales.append((w, d))
+    whales.sort(key=lambda x: x[1]["buy"], reverse=True)
+    funnel(state, "balina_adayi", len(whales))
+    if whales:
         log(f"{p['name']}: {len(trades)} buyuk islem, {len(whales)} balina adayi")
-        for w, d in whales[:2]:
-            if evaluate_and_copy(state, cfg, gt, rpc, p, w, d):
-                break
+    n_whales = len(whales)
+    for w, d in whales[:3]:
+        if time_left(cfg) < 25:
+            return
+        if evaluate(state, cfg, gt, rpc, p, w, d, n_whales):
+            return
 
 
-def check_token(gt, cfg, mint, cache):
+def check_token(gt, mint, cache):
     key = f"tok:{mint}"
     c = cache.get(key)
     if c and now_ts() - c["ts"] < 6 * 3600:
@@ -549,30 +669,80 @@ def check_token(gt, cfg, mint, cache):
         "freeze_yetki": a.get("freeze_authority"),
         "top10": fnum(((a.get("holders") or {}).get("distribution_percentage") or {}).get("top_10"), -1),
         "gelistirici": a.get("developer_address"),
-        "gt_score": fnum(a.get("gt_score"), -1),
+        "gelistirici_yuzde": fnum(a.get("developer_holding_percentage"), -1),
+        "gt_puan": fnum(a.get("gt_score"), -1),
         "bulundu": bool(a),
     }
     cache[key] = {"ts": now_ts(), "v": v}
     return v
 
 
-def authority_open(val):
-    if val is None:
-        return False
-    s = str(val).strip().lower()
-    return s not in ("", "no", "none", "null", "false", "renounced", "0")
+def free_cash(state, cfg):
+    total = state["nakit_usd"] + sum(p["tokens"] * p.get("son_fiyat", 0) for p in state["acik"].values())
+    reserve = total * cfg["nakit_rezerv_yuzde"] / 100
+    return max(0.0, state["nakit_usd"] - reserve)
 
 
-def evaluate_and_copy(state, cfg, gt, rpc, p, wallet, d):
+def score_signal(cfg, state, p, d, wallet_usd, fresh, n_whales, chase_pct, wallet):
+    s = 0.0
+    # balinanin bu coine bastigi para (20k -> 0, 250k+ -> 30)
+    s += 30 * min(1, max(0, math.log10(d["buy"] / cfg["min_balina_alim_usd"]) / math.log10(12.5)))
+    # cuzdan buyuklugu (200k -> 0, 5M+ -> 20)
+    s += 20 * min(1, max(0, math.log10(wallet_usd / cfg["min_balina_cuzdan_usd"]) / math.log10(25)))
+    if fresh:
+        s += 10
+    s += min(20, 10 * (n_whales - 1))
+    # balinanin giris fiyatina yakinlik
+    s += 10 * max(0, 1 - max(0, chase_pct) / max(1, cfg["max_kovalama_yuzde"]))
+    if p["liq"] >= 200000:
+        s += 10
+    elif p["liq"] >= 80000:
+        s += 5
+    k = state["karne"].get(wallet)
+    if k:
+        s += 8 * k["kazanc"] - 15 * k["kayip"]
+    return round(max(0, min(100, s)))
+
+
+def evaluate(state, cfg, gt, rpc, p, wallet, d, n_whales):
     mint = p["base"]
     cache = state["kontrol_cache"]
     ck = f"{wallet}:{mint}"
     if ck in cache and now_ts() - cache[ck]["ts"] < 6 * 3600:
         return False
-    cache[ck] = {"ts": now_ts(), "v": "kontrol"}
+    cache[ck] = {"ts": now_ts()}
 
-    tok = check_token(gt, cfg, mint, cache)
+    pool_sym = (p["name"].split(" / ")[0] or "?").strip()
+
+    def reject(sym, reasons, shadow=True):
+        funnel(state, "elenen")
+        for r in reasons:
+            funnel(state, "neden:" + re.sub(r"\s%?\d[\d.,]*%?\$?", "", r.split(" (")[0]).strip())
+        add_signal(state, "red", f"❌ {sym}: {short(wallet)} {money(d['buy'])} aldı ama elendi → {', '.join(reasons)}",
+                   {"mint": mint, "cuzdan": wallet}, notify=False)
+        if shadow:
+            add_shadow(state, cfg, p, sym, "elendi", ", ".join(reasons))
+        return False
+
+    # karne: zarar ettiren balina
+    k = state["karne"].get(wallet)
+    if k and k["kayip"] >= 2 and k["kazanc"] == 0:
+        return reject(pool_sym, ["bu balina daha önce 2 kez zarar ettirdi"], shadow=False)
+
+    # balina davranisi (islem listesinden, ucretsiz)
     reasons = []
+    if d["son_alim"] and now_ts() - d["son_alim"] > cfg["balina_son_alim_saat"] * 3600:
+        reasons.append(f"son alımı {cfg['balina_son_alim_saat']} saatten eski")
+    if d["sell"] > d["buy"] * cfg["max_balina_satis_orani"]:
+        reasons.append("balina zaten satıyor")
+    chase = (100 * (p["price"] / d["vwap"] - 1)) if d["vwap"] > 0 else 0
+    if chase > cfg["max_kovalama_yuzde"]:
+        reasons.append(f"fiyat balinanın girişinden %{chase:.0f} yukarıda (geç kalındı)")
+    if reasons:
+        return reject(pool_sym, reasons)
+
+    tok = check_token(gt, mint, cache)
+    sym = tok["sembol"] if tok["sembol"] != "?" else pool_sym
     if not tok["bulundu"]:
         reasons.append("coin bilgisi yok")
     if tok["honeypot"] in (True, "yes", "true"):
@@ -582,41 +752,35 @@ def evaluate_and_copy(state, cfg, gt, rpc, p, wallet, d):
     if authority_open(tok["freeze_yetki"]):
         reasons.append("freeze yetkisi açık")
     if tok["top10"] > cfg["max_top10_yuzde"]:
-        reasons.append(f"top10 %{tok['top10']:.0f}")
+        reasons.append(f"top10 cüzdan payı %{tok['top10']:.0f}")
+    if tok["gelistirici_yuzde"] > cfg["max_gelistirici_yuzde"]:
+        reasons.append(f"geliştirici %{tok['gelistirici_yuzde']:.0f} tutuyor")
+    if 0 <= tok["gt_puan"] < cfg["min_gt_puani"]:
+        reasons.append(f"GeckoTerminal puanı düşük ({tok['gt_puan']:.0f})")
     if tok["cg_id"] and p["created_ts"] and now_ts() - p["created_ts"] > 7 * 86400:
-        reasons.append("büyük ihtimalle borsada var (CoinGecko'da kayıtlı)")
+        reasons.append("büyük ihtimalle borsada var")
     if tok["gelistirici"] and tok["gelistirici"] == wallet:
         reasons.append("balina = coinin yaratıcısı")
-
-    sym = tok["sembol"]
     if reasons:
-        log(f"  {sym} {short(wallet)} reddedildi: {', '.join(reasons)}")
-        add_signal(state, "red", f"❌ {sym}: {short(wallet)} {d['buy']:,.0f}$ aldı ama elendi → {', '.join(reasons)}",
-                   {"mint": mint, "cuzdan": wallet})
-        return False
+        return reject(sym, reasons)
 
-    # cuzdan kontrolu
+    # cuzdan
     held = rpc.token_balance(wallet, mint)
     if not held or held <= 0:
-        log(f"  {sym} {short(wallet)}: coini artik tutmuyor (al-sat botu)")
-        return False
+        return reject(sym, ["balina coini artık tutmuyor (al-sat botu)"], shadow=False)
+    if d["buy_tok"] > 0 and held < (d["buy_tok"] - d["sell_tok"]) * cfg["min_balina_tutma_orani"]:
+        return reject(sym, ["balina aldığının çoğunu elden çıkarmış"])
     sol = rpc.sol_balance(wallet) or 0.0
     usdc = rpc.token_balance(wallet, USDC_MINT) or 0.0
     usdt = rpc.token_balance(wallet, USDT_MINT) or 0.0
-    sol_price = state.get("sol_fiyat", 0) or 0
-    held_usd = held * p["price"]
-    wallet_usd = sol * sol_price + usdc + usdt + held_usd
+    wallet_usd = sol * state.get("sol_fiyat", 0) + usdc + usdt + held * p["price"]
     n_tx, first_ts = rpc.wallet_age(wallet)
     age_days = (now_ts() - first_ts) / 86400 if first_ts else None
     fresh = age_days is not None and age_days <= cfg["taze_cuzdan_gun"]
-
     if wallet_usd < cfg["min_balina_cuzdan_usd"]:
-        log(f"  {sym} {short(wallet)}: cuzdan {wallet_usd:,.0f}$ < esik")
-        add_signal(state, "red", f"❌ {sym}: {short(wallet)} {d['buy']:,.0f}$ aldı ama cüzdanı küçük ({wallet_usd:,.0f}$)",
-                   {"mint": mint, "cuzdan": wallet})
-        return False
+        return reject(sym, [f"cüzdan küçük ({money(wallet_usd)})"])
 
-    # balinayi kaydet
+    funnel(state, "gercek_balina")
     wrec = state["balinalar"].setdefault(wallet, {"ilk_gorulme": iso(), "coinler": []})
     wrec.update({"cuzdan_usd": round(wallet_usd), "sol": round(sol, 2), "stable": round(usdc + usdt),
                  "taze": fresh, "yas_gun": round(age_days, 1) if age_days is not None else None,
@@ -624,43 +788,45 @@ def evaluate_and_copy(state, cfg, gt, rpc, p, wallet, d):
     if mint not in wrec["coinler"]:
         wrec["coinler"].append(mint)
 
-    # ayni coinde zaten pozisyon varsa (baska balina) ekle
-    if mint in state["acik"]:
-        pos = state["acik"][mint]
-        if wallet not in pos["balinalar"]:
-            pos["balinalar"][wallet] = {"zirve": held, "simdi": held}
-            msg = f"🐋🐋 {sym}: ikinci balina da girdi ({short(wallet)}, {d['buy']:,.0f}$)"
-            add_signal(state, "balina", msg, {"mint": mint, "cuzdan": wallet})
-            telegram(msg)
-        return True
+    score = score_signal(cfg, state, p, d, wallet_usd, fresh, n_whales, chase, wallet)
+    if score < cfg["min_guven_puani"]:
+        add_shadow(state, cfg, p, sym, "düşük puan", f"güven puanı {score}", score)
+        add_signal(state, "red", f"❌ {sym}: gerçek balina ({short(wallet)}, {money(d['buy'])}) ama güven puanı düşük ({score})",
+                   {"mint": mint, "cuzdan": wallet}, notify=False)
+        funnel(state, "neden:güven puanı düşük")
+        return False
 
-    if state["nakit_usd"] < 5:
-        log("Sanal nakit bitti")
+    size = (cfg["islem_yuksek_usd"] if score >= cfg["yuksek_guven_puani"]
+            else cfg["islem_orta_usd"] if score >= cfg["orta_guven_puani"] else cfg["islem_dusuk_usd"])
+    if len(state["acik"]) >= cfg["max_acik_pozisyon"] or free_cash(state, cfg) < size:
+        add_shadow(state, cfg, p, sym, "kaçırıldı", "yer/nakit yoktu", score)
+        add_signal(state, "red", f"⏸ {sym}: iyi sinyal (puan {score}) ama boş yer ya da nakit yok, gölgede izleniyor",
+                   {"mint": mint, "cuzdan": wallet}, notify=False)
         return False
 
     pos = {
         "mint": mint, "sembol": sym, "havuz": p["pool"], "dex": p["dex"],
-        "acilis": iso(), "acilis_ts": now_ts(),
-        "giris_fiyat": p["price"], "giris_likidite": p["liq"],
-        "son_fiyat": p["price"], "son_likidite": p["liq"],
-        "tokens": 0.0, "toplam_alinan_token": 0.0, "maliyet_usd": 0.0,
+        "acilis": iso(), "acilis_ts": now_ts(), "guven": score,
+        "giris_fiyat": p["price"], "giris_likidite": p["liq"], "balina_giris_fiyat": d["vwap"],
+        "son_fiyat": p["price"], "son_likidite": p["liq"], "zirve_fiyat": p["price"], "zirve_deger": 0,
+        "tokens": 0.0, "toplam_alinan_token": 0.0, "maliyet_usd": 0.0, "ort_maliyet_fiyat": 0,
         "toplam_yatirilan": 0.0, "gerceklesen_kar": 0.0, "satis_usd": 0.0,
-        "ekleme_sayisi": 0, "balina_oran": 1.0,
+        "ekleme_sayisi": 0, "balina_oran": 1.0, "kar_alindi": False,
         "balinalar": {wallet: {"zirve": held, "simdi": held}},
-        "balina_alim_usd": round(d["buy"]), "taze_cuzdan": fresh,
+        "balina_alim_usd": round(d["buy"]), "taze_cuzdan": fresh, "balina_sayisi": n_whales,
     }
-    usd = min(cfg["islem_basi_usd"], state["nakit_usd"])
-    got = paper_buy(state, cfg, pos, usd, p["price"], p["liq"], f"balina {short(wallet)} {d['buy']:,.0f}$ aldi")
-    if got <= 0:
+    if paper_buy(state, cfg, pos, size, p["price"], p["liq"], f"balina {short(wallet)} {money(d['buy'])} aldi, puan {score}") <= 0:
         return False
     state["acik"][mint] = pos
-    tag = " (TAZE cüzdan)" if fresh else ""
-    msg = (f"🐋 ALIM {sym}: balina {short(wallet)}{tag} {d['buy']:,.0f}$ aldı "
-           f"(cüzdan ~{wallet_usd:,.0f}$). Bot sanal {usd:.0f}$ ile girdi. "
-           f"Likidite {p['liq']:,.0f}$\nhttps://www.geckoterminal.com/solana/pools/{p['pool']}")
-    add_signal(state, "al", msg, {"mint": mint, "cuzdan": wallet})
-    telegram(msg)
-    log(msg)
+    funnel(state, "alim")
+    tag = ", TAZE cüzdan" if fresh else ""
+    extra = f", {n_whales} balina birden" if n_whales > 1 else ""
+    add_signal(state, "al",
+               f"🐋 ALIM {sym} (güven {score}/100): balina {short(wallet)}{tag}{extra} {money(d['buy'])} aldı, "
+               f"cüzdanı ~{money(wallet_usd)}. Bot sanal {money2(size)} ile girdi. "
+               f"Balinanın girişine göre fiyat %{chase:+.0f}, likidite {money(p['liq'])}.\n"
+               f"https://www.geckoterminal.com/solana/pools/{p['pool']}",
+               {"mint": mint, "cuzdan": wallet})
     return True
 
 
@@ -681,8 +847,9 @@ def snapshot(state):
     total = state["nakit_usd"] + pos_val
     state["toplam_deger"] = round(total, 2)
     state["pozisyon_degeri"] = round(pos_val, 2)
-    state["equity"].append([now_ts(), round(total, 2)])
-    state["equity"] = state["equity"][-3000:]
+    if not state["equity"] or now_ts() - state["equity"][-1][0] >= 240:
+        state["equity"].append([now_ts(), round(total, 2)])
+    state["equity"] = state["equity"][-4000:]
 
 
 def prune_cache(state):
@@ -690,33 +857,66 @@ def prune_cache(state):
     state["kontrol_cache"] = {k: v for k, v in state["kontrol_cache"].items() if v.get("ts", 0) > cutoff}
 
 
-def main():
-    cfg = load_config()
-    state = load_json(STATE_PATH, None) or new_state(cfg)
-    if "--sifirla" in sys.argv:
-        state = new_state(cfg)
-        if os.path.exists(TRADES_CSV):
-            os.remove(TRADES_CSV)
-        log("Durum sifirlandi")
-
-    gt = GT(cfg["gt_istek_arasi_saniye"])
-    rpc = RPC()
-    log(f"Basladi. Nakit {state['nakit_usd']:.2f}$, acik {len(state['acik'])}")
-
-    try:
-        update_sol_price(state, gt)
-        manage_positions(state, cfg, gt, rpc)
-        discover(state, cfg, gt, rpc)
-    except Exception as e:  # durum her halukarda kaydedilsin
-        log(f"HATA: {type(e).__name__}: {e}")
-
-    prune_cache(state)
+def persist(state, cfg, gt, rpc):
     snapshot(state)
     state["son_calisma"] = iso()
     state["son_calisma_ts"] = now_ts()
     state["ayarlar"] = cfg
-    log(f"Bitti. GT {gt.calls} istek, RPC {rpc.calls} istek, toplam {state['toplam_deger']}$")
-    state["log"] = (LOG + ["---"] + state.get("log", []))[:250]
+    state["log"] = (LOG + ["---"] + state.get("log_eski", []))[:300]
+    save_json(STATE_PATH, state)
+
+
+def main():
+    cfg = load_config()
+    state = load_json(STATE_PATH, None)
+    if "--sifirla" in sys.argv or not state:
+        state = new_state(cfg)
+        if os.path.exists(TRADES_CSV):
+            os.remove(TRADES_CSV)
+        log("Yeni sanal kasa: " + money2(cfg["baslangic_bakiye_usd"]))
+    state = migrate(state, cfg)
+    state["log_eski"] = [l for l in state.get("log", []) if l != "---"][:200]
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    if state.get("huni_gun") != today:
+        state["huni_dun"] = state.get("huni", {})
+        state["huni"] = {}
+        state["huni_gun"] = today
+
+    gt = GT(cfg["gt_istek_arasi_saniye"])
+    rpc = RPC()
+    log(f"Basladi. Nakit {state['nakit_usd']:.2f}$, acik {len(state['acik'])}, golge {len(state['golge'])}")
+
+    last_manage = 0.0
+    last_refresh = 0.0
+    queue = []
+    try:
+        update_sol_price(state, gt)
+        while time_left(cfg) > 20:
+            if time.time() - last_manage >= cfg["pozisyon_kontrol_saniye"]:
+                manage_positions(state, cfg, gt, rpc)
+                last_manage = time.time()
+                persist(state, cfg, gt, rpc)
+                continue
+            if not queue or time.time() - last_refresh >= cfg["havuz_yenileme_saniye"]:
+                queue = refresh_pools(state, cfg, gt, state["kontrol_cache"])
+                last_refresh = time.time()
+                if not queue:
+                    time.sleep(min(20, max(0, time_left(cfg) - 20)))
+                continue
+            p = queue.pop(0)
+            if len(state["acik"]) >= cfg["max_acik_pozisyon"]:
+                time.sleep(min(15, max(0, time_left(cfg) - 20)))
+                continue
+            scan_pool(state, cfg, gt, rpc, p)
+    except Exception as e:  # durum her halukarda kaydedilsin
+        import traceback
+        log(f"HATA: {type(e).__name__}: {e}")
+        traceback.print_exc()
+
+    prune_cache(state)
+    log(f"Bitti. GT {gt.calls} istek, RPC {rpc.calls} istek, toplam {state.get('toplam_deger')}$")
+    persist(state, cfg, gt, rpc)
+    state.pop("log_eski", None)
     save_json(STATE_PATH, state)
 
 

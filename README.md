@@ -5,22 +5,26 @@ Bot onların yaptığını **sanal parayla** kopyalar: balina alınca alır, bal
 
 > ⚠️ Bu sürüm **gerçek para kullanmaz**, cüzdan anahtarı istemez. Sadece test ve gözlem içindir.
 
-## Nasıl çalışır
+## Nasıl çalışır (v2)
 
-1. Her 10 dakikada bir GitHub Actions botu çalıştırır.
-2. GeckoTerminal'den Solana'daki **trend** ve **yeni** havuzları alır. Filtreler: likidite ≥ 30.000$, 30 günden genç, SOL/USDC/USDT çifti.
-3. Bu havuzlarda tek cüzdandan toplam **≥ 20.000$** alım arar.
-4. **Coin kontrolü:** Honeypot, açık mint/freeze yetkisi, en büyük 10 cüzdanın payı (> %50 ise elenir), coini çıkaranın kendisi mi, CoinGecko'da kayıtlı eski coin mi (borsada olma ihtimali).
-5. **Cüzdan kontrolü:** Cüzdanda SOL + USDC + USDT + bu coin toplamı **≥ 200.000$** olmalı ve coini hâlâ tutuyor olmalı (al-sat yapan botlar elenir). Cüzdan 14 günden yeniyse "taze cüzdan" olarak işaretlenir.
-6. Hepsi geçerse sanal **10$** ile alır (başlangıç bakiyesi 100$, aynı anda en fazla 5 coin).
-7. Sonraki her çalışmada balinanın elindeki coin miktarına bakar:
-   - Balina %40 satarsa bot da %40 satar.
-   - Balina tamamen çıkarsa bot da çıkar.
-   - Balina zirvesinin %30 üstüne ekleme yaparsa bot 5$ ekler (en fazla 2 kez).
-   - Likidite %60 düşerse (rug şüphesi) bot hemen satar.
-   - 10 gün dolarsa veya zarar %50ye ulaşırsa bot pozisyonu kapatır.
+Her çalışma yaklaşık 7,5 dakika sürer. Bot bu sürede döngü halinde çalışır:
 
-Sanal işlemlerde %1 komisyon ve likiditeye göre fiyat kayması (slippage) da hesaba katılır.
+1. **Tarama:** Solana'daki trend (son 5 dk ve 1 saat) ve yeni havuzları alır, son 1 saatte en çok hacim yapanlardan başlayarak tek tek tarar. Bir çalışmada onlarca havuz taranır.
+2. **Balina davranışı:** Tek cüzdandan ≥ 20.000$ alım arar. Şu durumlarda sinyal elenir:
+   - Son alım 4 saatten eskiyse.
+   - Balina zaten satıyorsa.
+   - Fiyat balinanın giriş ortalamasından %40'tan fazla yükselmişse (geç kalındı).
+3. **Coin güvenliği:** Honeypot, açık mint/freeze yetkisi, en büyük 10 cüzdanın payı (> %50), geliştiricinin payı (> %15), düşük GeckoTerminal puanı, balinanın coinin yaratıcısı olması.
+4. **Cüzdan:** Toplam ≥ 200.000$ olmalı ve balina aldığının en az %70'ini hâlâ tutuyor olmalı. Daha önce iki kez zarar ettiren balina bir daha kopyalanmaz.
+5. **Güven puanı (0-100):** Alım büyüklüğü, cüzdan büyüklüğü, taze cüzdan, aynı coinde birden fazla balina, balinanın girişine yakınlık, likidite ve balinanın geçmiş karnesinden hesaplanır. Puana göre 6$, 10$ ya da 15$ ile girilir; 40'ın altı girilmez. Kasanın %15'i her zaman nakitte durur.
+6. **Çıkışlar** (pozisyonlar ~60 saniyede bir kontrol edilir):
+   - Balina sattığı oranda bot da satar, balina çıkınca bot da çıkar. Balina ekleme yaparsa bot da 5$ ekler (en fazla 2 kez).
+   - Fiyat maliyetin 2 katına çıkınca yarısı satılır (ana para cebe girer).
+   - 1,6 kattan sonra fiyat zirveden %35 düşerse kalan satılır (kâr korunur).
+   - %50 zararda stop-loss, likidite %60 düşerse rug çıkışı, 10 gün dolunca kapanış.
+7. **Filtre karnesi:** Elenen ve yer/nakit olmadığı için girilmeyen coinler 48 saat gölgede izlenir. Panelde filtrelerin botu gerçekten koruyup korumadığı görülür.
+
+Sanal işlemlerde %1 komisyon, 0,05$ sabit ücret ve likiditeye göre fiyat kayması hesaba katılır.
 
 ## Kurulum (bir kerelik)
 
@@ -42,7 +46,9 @@ Sanal işlemlerde %1 komisyon ve likiditeye göre fiyat kayması (slippage) da h
 | Ayar | Anlamı |
 |---|---|
 | `baslangic_bakiye_usd` | Sanal başlangıç parası (100$) |
-| `islem_basi_usd` | Her yeni coine girilecek miktar |
+| `islem_dusuk_usd` / `islem_orta_usd` / `islem_yuksek_usd` | Güven puanına göre giriş miktarları |
+| `max_kovalama_yuzde` | Fiyat balinanın girişinden bu kadar yükseldiyse girilmez |
+| `kar_al_kat` | Fiyat kaç kat olunca yarısı satılsın |
 | `min_balina_alim_usd` | Bir cüzdanın o coine en az ne kadar alım yapması gerektiği |
 | `min_balina_cuzdan_usd` | Cüzdanın toplam en az değeri |
 | `min_likidite_usd` | Havuzdaki en az likidite |

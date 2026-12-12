@@ -88,6 +88,18 @@ a{color:inherit}
 .pos-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
 .sym{font:600 19px/1.2 var(--display);letter-spacing:-.01em}
 .fresh{font:600 11.5px/1 var(--body);color:var(--abyss);background:var(--sonar);border-radius:6px;padding:3px 7px;margin-left:8px;vertical-align:3px}
+.fresh.safe{background:var(--gain)}
+.funnel{display:flex;flex-wrap:wrap;gap:0;background:var(--trench);border:1px solid var(--thermo);border-radius:16px;overflow:hidden;margin-bottom:18px}
+.funnel div{flex:1 1 120px;padding:14px 16px;border-right:1px solid var(--thermo)}
+.funnel div:last-child{border-right:0}
+.funnel b{display:block;font:600 22px/1.2 var(--display);letter-spacing:-.02em}
+.funnel span{color:var(--silt);font-size:13px}
+.h3{font:600 16px/1.3 var(--display);margin:26px 0 10px}
+.reasons{list-style:none;margin:0 0 6px;padding:0}
+.reasons li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #1C465288;font-size:14px}
+.reasons li span:last-child{color:var(--silt)}
+.verdict{background:var(--trench);border:1px solid var(--thermo);border-radius:14px;padding:14px 16px;color:var(--silt);font-size:14px;max-width:72ch}
+.verdict b{color:var(--foam)}
 .pl{font:600 19px/1.2 var(--display);letter-spacing:-.02em;text-align:right}
 .sub{display:flex;justify-content:space-between;gap:12px;color:var(--silt);font-size:13.5px;margin-top:3px}
 .hold{margin-top:14px}
@@ -185,6 +197,7 @@ pre{white-space:pre-wrap;font:12.5px/1.55 ui-monospace,Menlo,monospace;color:var
     <button role="tab" aria-selected="false" data-t="akis">Akış</button>
     <button role="tab" aria-selected="false" data-t="gecmis">Geçmiş<span class="count" id="cGecmis"></span></button>
     <button role="tab" aria-selected="false" data-t="balina">Balinalar<span class="count" id="cBalina"></span></button>
+    <button role="tab" aria-selected="false" data-t="filtre">Filtre karnesi</button>
     <button role="tab" aria-selected="false" data-t="ayar">Ayarlar</button>
   </nav>
 
@@ -192,6 +205,7 @@ pre{white-space:pre-wrap;font:12.5px/1.55 ui-monospace,Menlo,monospace;color:var
   <section id="akis" hidden></section>
   <section id="gecmis" hidden></section>
   <section id="balina" hidden></section>
+  <section id="filtre" hidden></section>
   <section id="ayar" hidden></section>
 </div>
 
@@ -224,7 +238,7 @@ let S=null, feedFilter='hepsi';
 document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>openTab(b.dataset.t)));
 function openTab(t){
   document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x.dataset.t===t));
-  ['acik','akis','gecmis','balina','ayar'].forEach(id=>$('#'+id).hidden = id!==t);
+  ['acik','akis','gecmis','balina','filtre','ayar'].forEach(id=>$('#'+id).hidden = id!==t);
 }
 
 async function load(){
@@ -273,6 +287,7 @@ function render(){
   renderFeed();
   renderHistory(closed);
   renderWhales();
+  renderFilters();
   renderSettings();
 }
 
@@ -339,10 +354,10 @@ function renderOpen(open){
     const whales=Object.keys(p.balinalar||{});
     return `<article class="pos" id="p-${esc(p.mint)}">
       <div class="pos-head">
-        <div><span class="sym">${esc(p.sembol)}</span>${p.taze_cuzdan?'<span class="fresh">taze cüzdan</span>':''}</div>
+        <div><span class="sym">${esc(p.sembol)}</span>${p.taze_cuzdan?'<span class="fresh">taze cüzdan</span>':''}${p.kar_alindi?'<span class="fresh safe">ana para çekildi</span>':''}</div>
         <div class="pl ${tone(pl)}">${sign(pl)}${usd(pl)}</div>
       </div>
-      <div class="sub"><span>${ago(p.acilis_ts*1000)} açıldı, ${usd(p.toplam_yatirilan)} yatırıldı${p.ekleme_sayisi?`, ${p.ekleme_sayisi} kez eklendi`:''}</span><span class="${tone(pl)}">${pct(plp)}</span></div>
+      <div class="sub"><span>${ago(p.acilis_ts*1000)} açıldı, ${usd(p.toplam_yatirilan)} yatırıldı${p.ekleme_sayisi?`, ${p.ekleme_sayisi} kez eklendi`:''}${p.guven!=null?`, güven ${p.guven}/100`:''}</span><span class="${tone(pl)}">${pct(plp)}</span></div>
       <div class="hold">
         <div class="hold-row"><span>Balina hâlâ elinde tutuyor</span><b>%${held}</b></div>
         <div class="bar"><i style="width:${Math.max(2,Math.min(100,held))}%"></i></div>
@@ -356,7 +371,7 @@ function renderOpen(open){
 }
 
 const FILTERS=[['hepsi','Hepsi'],['islem','Sadece işlemler'],['red','Elenenler']];
-const GLYPH={al:['g-al','▲'],ekle:['g-ekle','+'],sat:['g-sat','▼'],balina:['g-balina','≈'],red:['g-red','×']};
+const GLYPH={al:['g-al','▲'],ekle:['g-ekle','+'],sat:['g-sat','▼'],karal:['g-gain','$'],balina:['g-balina','≈'],red:['g-red','×']};
 function renderFeed(){
   const all=S.sinyaller||[];
   const list=all.filter(s=>feedFilter==='hepsi'||(feedFilter==='red'?s.tur==='red':s.tur!=='red'));
@@ -382,24 +397,60 @@ function renderHistory(closed){
 function renderWhales(){
   const wl=Object.entries(S.balinalar||{}).sort((a,b)=>(b[1].cuzdan_usd||0)-(a[1].cuzdan_usd||0));
   if(!wl.length){$('#balina').innerHTML=`<div class="empty"><b>Henüz balina yok</b>Eşikleri geçen ilk cüzdan bulunduğunda burada listelenecek.</div>`;return;}
-  $('#balina').innerHTML=`<div class="scroll"><table class="table"><thead><tr><th>Cüzdan</th><th class="num">Toplam değer</th><th class="num">SOL</th><th class="num">Stable</th><th>Cüzdan yaşı</th><th class="num">Girdiği coin</th><th>Son görülme</th></tr></thead><tbody>
-    ${wl.map(([w,d])=>`<tr><td><a href="https://solscan.io/account/${esc(w)}" target="_blank" rel="noopener">${short(w)}</a>${d.taze?'<span class="fresh">taze</span>':''}</td><td class="num">${usdK(d.cuzdan_usd)}</td><td class="num">${(d.sol||0).toLocaleString('tr-TR')}</td><td class="num">${usdK(d.stable)}</td><td>${d.yas_gun!=null?d.yas_gun.toLocaleString('tr-TR')+' gün':'eski cüzdan'}</td><td class="num">${(d.coinler||[]).length}</td><td>${clock(d.son_gorulme)}</td></tr>`).join('')}
+  $('#balina').innerHTML=`<div class="scroll"><table class="table"><thead><tr><th>Cüzdan</th><th class="num">Toplam değer</th><th class="num">SOL</th><th class="num">Stable</th><th>Cüzdan yaşı</th><th class="num">Girdiği coin</th><th>Bota karnesi</th><th>Son görülme</th></tr></thead><tbody>
+    ${wl.map(([w,d])=>`<tr><td><a href="https://solscan.io/account/${esc(w)}" target="_blank" rel="noopener">${short(w)}</a>${d.taze?'<span class="fresh">taze</span>':''}</td><td class="num">${usdK(d.cuzdan_usd)}</td><td class="num">${(d.sol||0).toLocaleString('tr-TR')}</td><td class="num">${usdK(d.stable)}</td><td>${d.yas_gun!=null?d.yas_gun.toLocaleString('tr-TR')+' gün':'eski cüzdan'}</td><td class="num">${(d.coinler||[]).length}</td><td>${karne(w)}</td><td>${clock(d.son_gorulme)}</td></tr>`).join('')}
     </tbody></table></div>`;
+}
+
+function karne(w){
+  const k=(S.karne||{})[w]; if(!k) return '<span style="color:var(--silt)">henüz yok</span>';
+  return `${k.kazanc} kâr, ${k.kayip} zarar <span class="${tone(k.kar_usd)}">(${sign(k.kar_usd)}${usd(k.kar_usd)})</span>`;
+}
+
+function renderFilters(){
+  const h=S.huni||{};
+  const steps=[[h.taranan_havuz||0,'havuz tarandı'],[h.balina_adayi||0,'büyük alım bulundu'],[h.gercek_balina||0,'gerçek balina çıktı'],[h.alim||0,'işleme girildi']];
+  const reasons=Object.entries(h).filter(([k])=>k.startsWith('neden:')).map(([k,v])=>[k.slice(6),v]).sort((a,b)=>b[1]-a[1]).slice(0,8);
+  const live=Object.values(S.golge||{}).sort((a,b)=>b.ts-a.ts);
+  const done=S.golge_sonuc||[];
+  const chg=g=>g.fiyat>0?100*(g.son/g.fiyat-1):0, mx=g=>g.fiyat>0?100*(g.en_yuksek/g.fiyat-1):0;
+  const avg=(arr,f)=>arr.length?arr.reduce((a,x)=>a+f(x),0)/arr.length:null;
+  const rej=done.filter(x=>x.tur==='elendi'), miss=done.filter(x=>x.tur!=='elendi');
+  const ar=avg(rej,x=>x.son_yuzde), am=avg(miss,x=>x.son_yuzde);
+  let verdict='';
+  if(rej.length>=5) verdict = ar<0
+    ? `Elenen ${rej.length} coin 48 saat içinde ortalama <b class="loss">${pct(ar)}</b> gitti. Filtreler botu zarardan koruyor.`
+    : `Elenen ${rej.length} coin 48 saat içinde ortalama <b class="gain">${pct(ar)}</b> gitti. Filtreler fazla sıkı olabilir; birkaç gün daha izleyip gevşetmeyi düşünebiliriz.`;
+  else verdict='Filtrelerin işe yarayıp yaramadığını görmek için en az 5 elenen coinin 48 saatini doldurması gerekiyor. Bot bu sırada onları gölgede izliyor.';
+  $('#filtre').innerHTML=`
+    <div class="funnel">${steps.map(([b,s])=>`<div><b>${b}</b><span>${s}</span></div>`).join('')}</div>
+    <p class="verdict">${verdict}${miss.length>=3?` Yer ya da puan yüzünden girilmeyen ${miss.length} sinyal ortalama <b class="${tone(am)}">${pct(am)}</b> gitti.`:''}</p>
+    ${reasons.length?`<div class="h3">Bugün en çok neden elendiler</div><ul class="reasons">${reasons.map(([r,v])=>`<li><span>${esc(r)}</span><span>${v} kez</span></li>`).join('')}</ul>`:''}
+    <div class="h3">Şu an gölgede izlenenler</div>
+    ${live.length?`<div class="scroll"><table class="table"><thead><tr><th>Coin</th><th>Neden girilmedi</th><th>Ne zaman</th><th class="num">Şimdi</th><th class="num">En yüksek</th></tr></thead><tbody>
+      ${live.map(g=>`<tr><td><a href="https://www.geckoterminal.com/solana/pools/${esc(g.havuz)}" target="_blank" rel="noopener"><b>${esc(g.sembol)}</b></a></td><td>${esc(g.sebep)}</td><td>${ago(g.ts*1000)}</td><td class="num ${tone(chg(g))}">${pct(chg(g))}</td><td class="num">${pct(mx(g))}</td></tr>`).join('')}
+    </tbody></table></div>`:'<div class="empty"><b>Gölgede coin yok</b>Bot bir coini elediğinde ya da kaçırdığında 48 saat boyunca burada fiyatını izler.</div>'}
+    ${done.length?`<div class="h3">48 saati dolanlar</div><div class="scroll"><table class="table"><thead><tr><th>Coin</th><th>Neden girilmedi</th><th class="num">48 saat sonra</th><th class="num">En yüksek</th><th class="num">En düşük</th></tr></thead><tbody>
+      ${done.slice(0,60).map(g=>`<tr><td><b>${esc(g.sembol)}</b></td><td>${esc(g.sebep)}</td><td class="num ${tone(g.son_yuzde)}">${pct(g.son_yuzde)}</td><td class="num">${pct(g.max_yuzde)}</td><td class="num">${pct(g.min_yuzde)}</td></tr>`).join('')}
+    </tbody></table></div>`:''}`;
 }
 
 function renderSettings(){
   const a=S.ayarlar||{};
   const rules=[
-    [usd(a.islem_basi_usd),'her yeni coine girilen miktar'],
+    [`${usd(a.islem_dusuk_usd)} / ${usd(a.islem_orta_usd)} / ${usd(a.islem_yuksek_usd)}`,`güven puanına göre giriş (${a.min_guven_puani}+ / ${a.orta_guven_puani}+ / ${a.yuksek_guven_puani}+)`],
     [`${a.max_acik_pozisyon} coin`,'aynı anda en fazla açık işlem'],
-    [`${usd(a.ekleme_usd)} × ${a.max_ekleme}`,'balina pozisyonunu büyütürse yapılan ekleme'],
+    [`%${a.nakit_rezerv_yuzde}`,'kasanın her zaman nakitte bekleyen kısmı'],
+    [`%${a.max_kovalama_yuzde}`,'fiyat balinanın girişinden bu kadar yükseldiyse girilmez'],
+    [`${a.kar_al_kat} kat`,`fiyat bu seviyeye çıkınca pozisyonun %${Math.round(a.kar_al_oran*100)}'si satılır`],
+    [`%${a.iz_suren_dusus_yuzde}`,`${a.iz_suren_baslangic_kat} kattan sonra zirveden bu kadar düşerse kâr korunur`],
     [a.stop_loss_yuzde?`%${a.stop_loss_yuzde}`:'kapalı','zarar bu seviyeye gelince işlem kapanır'],
     [`%${a.rug_likidite_dusus_yuzde}`,'likidite bu kadar düşerse rug sayılıp çıkılır'],
     [`${a.max_tutma_gun} gün`,'bir coinin en fazla tutulacağı süre'],
-    [usdK(a.min_balina_alim_usd),'bir cüzdanın o coine en az alımı'],
-    [usdK(a.min_balina_cuzdan_usd),'balina sayılmak için en az cüzdan değeri'],
+    [`${usdK(a.min_balina_alim_usd)} ve ${usdK(a.min_balina_cuzdan_usd)}`,'balina sayılmak için en az alım ve cüzdan değeri'],
+    [`${a.balina_son_alim_saat} saat`,'balinanın son alımı bundan eskiyse sinyal bayat sayılır'],
+    [`%${a.max_top10_yuzde} ve %${a.max_gelistirici_yuzde}`,'en büyük 10 cüzdanın ve geliştiricinin en fazla payı'],
     [usdK(a.min_likidite_usd),'havuzda olması gereken en az likidite'],
-    [`%${a.max_top10_yuzde}`,'en büyük 10 cüzdanın payı bunu geçerse coin elenir'],
     [`%${a.komisyon_yuzde} + ${usd(a.sabit_islem_ucreti_usd)}`,'her alım ve satışta düşülen sanal masraf'],
   ];
   $('#ayar').innerHTML=`
