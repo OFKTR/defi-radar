@@ -60,7 +60,7 @@ DEFAULT_CONFIG = {
     "max_balina_satis_orani": 0.35,
     "min_balina_tutma_orani": 0.7,
     # coin filtreleri
-    "min_likidite_usd": 25000,
+    "min_likidite_usd": 10000,
     "max_havuz_yasi_gun": 30,
     "max_top10_yuzde": 50,
     "max_gelistirici_yuzde": 15,
