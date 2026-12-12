@@ -80,7 +80,7 @@ DEFAULT_CONFIG = {
     # calisma
     "gt_istek_arasi_saniye": 6.5,
     "pozisyon_kontrol_saniye": 60,
-    "havuz_yenileme_saniye": 180,
+    "havuz_yenileme_saniye": 240,
     "max_calisma_saniye": 450,
     "golge_takip_saat": 48,
     "kendini_tetikle": True,
@@ -168,6 +168,7 @@ class GT:
         self.gap = gap
         self.last = 0.0
         self.calls = 0
+        self.n429 = 0
 
     def get(self, path, params=None):
         for _ in range(3):
@@ -183,8 +184,10 @@ class GT:
                 time.sleep(5)
                 continue
             if r.status_code == 429:
-                log("GT limit (429), 30 sn bekleniyor")
-                time.sleep(30)
+                self.n429 += 1
+                self.gap = min(12.0, self.gap + 1.5)
+                log(f"GT limit (429), 20 sn bekleniyor (aralik {self.gap:.1f} sn)")
+                time.sleep(20)
                 continue
             if r.status_code == 404:
                 return None
@@ -426,11 +429,32 @@ def close_position(state, mint, reason):
 
 # ---------------------------------------------------------------- 1) acik pozisyonlar
 
-def fetch_pools_multi(gt, pools):
+def fetch_pools_dexscreener(pools):
+    """Fiyat/likidite icin DexScreener (ucretsiz, GeckoTerminal limitini harcamaz)."""
     info = {}
-    pools = [p for p in dict.fromkeys(pools) if p]
     for i in range(0, len(pools), 30):
-        res = gt.get(f"/networks/{NETWORK}/pools/multi/{','.join(pools[i:i+30])}")
+        chunk = pools[i:i+30]
+        try:
+            r = requests.get(f"https://api.dexscreener.com/latest/dex/pairs/solana/{','.join(chunk)}", timeout=20,
+                             headers={"User-Agent": "defi-radar/2.1"})
+            if r.status_code != 200:
+                continue
+            for pr in (r.json() or {}).get("pairs") or []:
+                addr = pr.get("pairAddress")
+                if addr:
+                    info[addr] = {"pool": addr, "price": fnum(pr.get("priceUsd")),
+                                  "liq": fnum((pr.get("liquidity") or {}).get("usd"))}
+        except (requests.RequestException, ValueError):
+            continue
+    return info
+
+
+def fetch_pools_multi(gt, pools):
+    pools = [p for p in dict.fromkeys(pools) if p]
+    info = fetch_pools_dexscreener(pools)
+    missing = [p for p in pools if p not in info or info[p]["price"] <= 0]
+    for i in range(0, len(missing), 30):
+        res = gt.get(f"/networks/{NETWORK}/pools/multi/{','.join(missing[i:i+30])}")
         for item in (res or {}).get("data", []):
             p = parse_pool(item)
             info[p["pool"]] = p
@@ -571,12 +595,18 @@ def finish_shadow(state, mint):
 
 def refresh_pools(state, cfg, gt, cache):
     pools = {}
-    sources = [
-        (f"/networks/{NETWORK}/trending_pools", {"duration": "1h"}),
+    all_sources = [
         (f"/networks/{NETWORK}/trending_pools", {"duration": "5m"}),
         (f"/networks/{NETWORK}/new_pools", {"page": 1}),
+        (f"/networks/{NETWORK}/trending_pools", {"duration": "1h"}),
         (f"/networks/{NETWORK}/new_pools", {"page": 2}),
+        (f"/networks/{NETWORK}/trending_pools", {"duration": "1h", "page": 2}),
+        (f"/networks/{NETWORK}/new_pools", {"page": 3}),
+        (f"/networks/{NETWORK}/trending_pools", {"duration": "6h"}),
     ]
+    k = state.get("kaynak_sira", 0)
+    sources = [all_sources[(k + i) % len(all_sources)] for i in range(2)]
+    state["kaynak_sira"] = (k + 2) % len(all_sources)
     for path, params in sources:
         if time_left(cfg) < 30:
             break
@@ -598,7 +628,7 @@ def refresh_pools(state, cfg, gt, cache):
             continue
         # son 30 dk'da taranmis havuzu tekrar tarama
         last = cache.get(f"scan:{p['pool']}", {}).get("ts", 0)
-        if now_ts() - last < 1800:
+        if now_ts() - last < 1200:
             continue
         cands.append(p)
     # once son 1 saatte hacmi en yuksek olanlar
@@ -624,7 +654,7 @@ def scan_pool(state, cfg, gt, rpc, p):
         w = a.get("tx_from_address")
         if not w:
             continue
-        d = agg.setdefault(w, {"buy": 0.0, "sell": 0.0, "buy_tok": 0.0, "sell_tok": 0.0, "son_alim": 0, "n_buy": 0})
+        d = agg.setdefault(w, {"buy": 0.0, "sell": 0.0, "buy_tok": 0.0, "sell_tok": 0.0, "son_alim": 0, "n_buy": 0, "pv_tok": 0.0})
         v = fnum(a.get("volume_in_usd"))
         ts = parse_iso(a.get("block_timestamp")) or 0
         if a.get("kind") == "buy":
@@ -633,6 +663,9 @@ def scan_pool(state, cfg, gt, rpc, p):
             d["son_alim"] = max(d["son_alim"], ts)
             if a.get("to_token_address") == mint:
                 d["buy_tok"] += fnum(a.get("to_token_amount"))
+                px = fnum(a.get("price_to_in_usd"))
+                if px > 0:
+                    d["pv_tok"] += v / px
         else:
             d["sell"] += v
             if a.get("from_token_address") == mint:
@@ -641,7 +674,8 @@ def scan_pool(state, cfg, gt, rpc, p):
     for w, d in agg.items():
         if d["buy"] < cfg["min_balina_alim_usd"]:
             continue
-        d["vwap"] = d["buy"] / d["buy_tok"] if d["buy_tok"] > 0 else 0
+        # balinanin ortalama giris fiyati: islem anindaki USD fiyatlarindan
+        d["vwap"] = d["buy"] / d["pv_tok"] if d["pv_tok"] > 0 else (d["buy"] / d["buy_tok"] if d["buy_tok"] > 0 else 0)
         whales.append((w, d))
     whales.sort(key=lambda x: x[1]["buy"], reverse=True)
     funnel(state, "balina_adayi", len(whales))
@@ -738,7 +772,7 @@ def evaluate(state, cfg, gt, rpc, p, wallet, d, n_whales):
         reasons.append("balina zaten satıyor")
     chase = (100 * (p["price"] / d["vwap"] - 1)) if d["vwap"] > 0 else 0
     if chase > cfg["max_kovalama_yuzde"]:
-        reasons.append(f"fiyat balinanın girişinden %{chase:.0f} yukarıda (geç kalındı)")
+        reasons.append(f"fiyat balinanın girişinden %{chase:,.0f} yukarıda (geç kalındı)".replace(",", "."))
     if reasons:
         return reject(pool_sym, reasons)
 
