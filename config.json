@@ -35,5 +35,6 @@
   "pozisyon_kontrol_saniye": 60,
   "havuz_yenileme_saniye": 180,
   "max_calisma_saniye": 450,
-  "golge_takip_saat": 48
+  "golge_takip_saat": 48,
+  "kendini_tetikle": true
 }

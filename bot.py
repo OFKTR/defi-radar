@@ -83,6 +83,7 @@ DEFAULT_CONFIG = {
     "havuz_yenileme_saniye": 180,
     "max_calisma_saniye": 450,
     "golge_takip_saat": 48,
+    "kendini_tetikle": True,
 }
 
 START_TIME = time.time()

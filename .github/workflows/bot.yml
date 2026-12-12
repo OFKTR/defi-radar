@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: defi-radar
@@ -55,3 +56,12 @@ jobs:
             sleep 5
           done
           exit 1
+
+      - name: Sonraki çalışmayı başlat
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if python -c "import json,sys; sys.exit(0 if json.load(open('config.json')).get('kendini_tetikle', True) else 1)"; then
+            gh workflow run bot.yml --ref "${GITHUB_REF_NAME}" || true
+          fi
