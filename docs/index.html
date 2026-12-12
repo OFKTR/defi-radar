@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeFi Radar · Solana Balina Botu</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--text:#e6edf3;--mute:#8b949e;--green:#3fb950;--red:#f85149;--blue:#58a6ff;--yellow:#d29922}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,Segoe UI,Roboto,sans-serif}
+header{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header h1{font-size:18px;margin:0}
+.badge{background:#1f6feb33;color:var(--blue);border:1px solid #1f6feb;border-radius:20px;padding:2px 10px;font-size:12px}
+.mute{color:var(--mute)}
+main{padding:14px 16px;max-width:1200px;margin:auto}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.stat .k{color:var(--mute);font-size:12px}.stat .v{font-size:20px;font-weight:600;margin-top:4px}
+.pos{color:var(--green)}.neg{color:var(--red)}
+nav{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}
+nav button{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer;white-space:nowrap;font-size:14px}
+nav button.on{background:#1f6feb;border-color:#1f6feb}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--mute);font-weight:500}
+a{color:var(--blue);text-decoration:none}
+.btn{display:inline-block;background:#238636;color:#fff;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;font-size:14px;margin:4px 6px 4px 0}
+.btn.gray{background:#30363d}
+.sig{padding:8px 0;border-bottom:1px solid var(--line)}
+.sig .t{color:var(--mute);font-size:12px}
+pre{white-space:pre-wrap;font-size:12px;color:var(--mute);margin:0}
+.hide{display:none}
+svg{width:100%;height:180px}
+.tag{font-size:11px;border-radius:4px;padding:1px 6px;background:#d2992233;color:var(--yellow)}
+</style>
+</head>
+<body>
+<header>
+  <h1>🐋 DeFi Radar</h1>
+  <span class="badge">SANAL PARA · Solana</span>
+  <span class="mute" id="last">yükleniyor…</span>
+</header>
+<main>
+  <div class="stats" id="stats"></div>
+  <div class="card"><svg id="chart" viewBox="0 0 600 180" preserveAspectRatio="none"></svg></div>
+  <nav id="tabs">
+    <button data-t="acik" class="on">Açık pozisyonlar</button>
+    <button data-t="sinyal">Sinyaller</button>
+    <button data-t="kapali">Kapananlar</button>
+    <button data-t="balina">Balinalar</button>
+    <button data-t="log">Log</button>
+    <button data-t="ayar">Ayarlar & İndir</button>
+  </nav>
+  <section id="acik"></section>
+  <section id="sinyal" class="hide"></section>
+  <section id="kapali" class="hide"></section>
+  <section id="balina" class="hide"></section>
+  <section id="log" class="hide"></section>
+  <section id="ayar" class="hide"></section>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const usd=(v,d=2)=>(v<0?'-':'')+'$'+Math.abs(+v||0).toLocaleString('tr-TR',{minimumFractionDigits:d,maximumFractionDigits:d});
+const cls=v=>v>=0?'pos':'neg';
+const sh=a=>a?a.slice(0,4)+'…'+a.slice(-4):'?';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let S=null;
+
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#tabs button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+  document.querySelectorAll('main section').forEach(s=>s.classList.add('hide'));$('#'+b.dataset.t).classList.remove('hide');
+});
+
+async function load(){
+  try{
+    const r=await fetch('data/state.json?t='+Date.now());
+    if(!r.ok)throw 0;
+    S=await r.json();render();
+  }catch(e){$('#last').textContent='Henüz veri yok — bot ilk kez çalışınca dolacak.';}
+}
+
+function render(){
+  const st=S, start=st.baslangic_usd||1000, total=st.toplam_deger??st.nakit_usd, pnl=total-start;
+  const closed=st.kapali||[], wins=closed.filter(c=>c.kar_usd>0).length;
+  $('#last').textContent='Son çalışma: '+(st.son_calisma||'-');
+  $('#stats').innerHTML=[
+    ['Toplam değer',usd(total),''],
+    ['Kâr / Zarar',usd(pnl)+' ('+(100*pnl/start).toFixed(1)+'%)',cls(pnl)],
+    ['Nakit',usd(st.nakit_usd),''],
+    ['Açık pozisyon',Object.keys(st.acik||{}).length+' adet · '+usd(st.pozisyon_degeri||0),''],
+    ['Kapanan işlem',closed.length+(closed.length?' · %'+Math.round(100*wins/closed.length)+' kazanç':''),''],
+    ['Takip edilen balina',Object.keys(st.balinalar||{}).length,''],
+  ].map(([k,v,c])=>`<div class="stat"><div class="k">${k}</div><div class="v ${c}">${v}</div></div>`).join('');
+  chart(st.equity||[],start);
+
+  const op=Object.values(st.acik||{});
+  $('#acik').innerHTML=`<div class="card">${op.length?`<table><tr><th>Coin</th><th>Açılış</th><th>Yatırılan</th><th>Şu an</th><th>K/Z</th><th>Balina elinde</th><th>Likidite</th><th>Balina</th></tr>`+
+   op.map(p=>{const val=p.tokens*(p.son_fiyat||0), pl=val+(p.satis_usd||0)-p.toplam_yatirilan;
+     return `<tr><td><a target=_blank href="https://www.geckoterminal.com/solana/pools/${p.havuz}">${esc(p.sembol)}</a> ${p.taze_cuzdan?'<span class=tag>taze cüzdan</span>':''}</td>
+     <td>${p.acilis}</td><td>${usd(p.toplam_yatirilan)}</td><td>${usd(val)}</td><td class="${cls(pl)}">${usd(pl)} (${(100*pl/p.toplam_yatirilan).toFixed(1)}%)</td>
+     <td>%${Math.round(100*(p.balina_oran??1))}</td><td>${usd(p.son_likidite,0)}</td>
+     <td>${Object.keys(p.balinalar).map(w=>`<a target=_blank href="https://solscan.io/account/${w}">${sh(w)}</a>`).join(' ')}</td></tr>`}).join('')+'</table>':'<span class=mute>Açık pozisyon yok. Bot büyük para giren cüzdan arıyor…</span>'}</div>`;
+
+  $('#sinyal').innerHTML=`<div class="card">${(st.sinyaller||[]).map(s=>`<div class="sig"><div class="t">${s.zaman}</div>${esc(s.mesaj).replace(/(https:\/\/\S+)/g,'<a target=_blank href="$1">grafik</a>')}</div>`).join('')||'<span class=mute>Henüz sinyal yok.</span>'}</div>`;
+
+  $('#kapali').innerHTML=`<div class="card">${closed.length?`<table><tr><th>Coin</th><th>Açılış</th><th>Kapanış</th><th>Yatırılan</th><th>Dönen</th><th>K/Z</th><th>Sebep</th></tr>`+
+   closed.map(c=>`<tr><td>${esc(c.sembol)}</td><td>${c.acilis}</td><td>${c.kapanis}</td><td>${usd(c.yatirilan_usd)}</td><td>${usd(c.donen_usd)}</td><td class="${cls(c.kar_usd)}">${usd(c.kar_usd)} (${c.kar_yuzde}%)</td><td>${esc(c.sebep)}</td></tr>`).join('')+'</table>':'<span class=mute>Henüz kapanan işlem yok.</span>'}</div>`;
+
+  const wl=Object.entries(st.balinalar||{}).sort((a,b)=>(b[1].cuzdan_usd||0)-(a[1].cuzdan_usd||0));
+  $('#balina').innerHTML=`<div class="card">${wl.length?`<table><tr><th>Cüzdan</th><th>Değer</th><th>SOL</th><th>Stable</th><th>Yaş</th><th>Coin sayısı</th><th>Son görülme</th></tr>`+
+   wl.map(([w,d])=>`<tr><td><a target=_blank href="https://solscan.io/account/${w}">${sh(w)}</a> ${d.taze?'<span class=tag>taze</span>':''}</td><td>${usd(d.cuzdan_usd,0)}</td><td>${d.sol}</td><td>${usd(d.stable,0)}</td><td>${d.yas_gun!=null?d.yas_gun+' gün':'eski'}</td><td>${d.coinler.length}</td><td>${d.son_gorulme}</td></tr>`).join('')+'</table>':'<span class=mute>Henüz balina bulunmadı.</span>'}</div>`;
+
+  $('#log').innerHTML=`<div class="card"><pre>${esc((st.log||[]).join('\n'))}</pre></div>`;
+
+  const a=st.ayarlar||{};
+  $('#ayar').innerHTML=`<div class="card">
+   <button class="btn" onclick="dl('data/islemler.csv','islemler.csv')">⬇️ İşlem kayıtları (CSV)</button>
+   <button class="btn gray" onclick="dlState()">⬇️ Tüm veri (JSON)</button>
+   <p class="mute">Ayarları değiştirmek için GitHub'da <b>config.json</b> dosyasını düzenle. Sıfırlamak için Actions → DeFi Radar Bot → Run workflow → "evet".</p>
+   <table>${Object.entries(a).map(([k,v])=>`<tr><td class=mute>${k}</td><td>${v}</td></tr>`).join('')}</table></div>`;
+}
+
+function chart(eq,start){
+  const svg=$('#chart');
+  if(eq.length<2){svg.innerHTML='<text x="300" y="95" fill="#8b949e" text-anchor="middle" font-size="13">Grafik birkaç çalışmadan sonra oluşacak</text>';return;}
+  const ys=eq.map(e=>e[1]).concat([start]),mn=Math.min(...ys),mx=Math.max(...ys),rg=(mx-mn)||1;
+  const X=i=>i/(eq.length-1)*600,Y=v=>170-(v-mn)/rg*160;
+  const d=eq.map((e,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(e[1]).toFixed(1)).join(' ');
+  const col=eq[eq.length-1][1]>=start?'#3fb950':'#f85149';
+  svg.innerHTML=`<line x1=0 x2=600 y1=${Y(start)} y2=${Y(start)} stroke="#30363d" stroke-dasharray="4"/><path d="${d}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+}
+
+async function dl(url,name){
+  const r=await fetch(url+'?t='+Date.now());
+  if(!r.ok){alert('Henüz işlem kaydı yok.');return;}
+  const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();
+}
+function dlState(){if(!S)return;const b=new Blob([JSON.stringify(S,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='defi-radar-veri.json';a.click();}
+
+load();setInterval(load,60000);
+</script>
+</body>
+</html>
