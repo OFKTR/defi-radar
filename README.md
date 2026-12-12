@@ -10,15 +10,15 @@ Bot onların yaptığını **sanal parayla** kopyalar: balina alınca alır, bal
 1. Her 10 dakikada bir GitHub Actions botu çalıştırır.
 2. GeckoTerminal'den Solana'daki **trend** ve **yeni** havuzları alır. Filtreler: likidite ≥ 30.000$, 30 günden genç, SOL/USDC/USDT çifti.
 3. Bu havuzlarda tek cüzdandan toplam **≥ 20.000$** alım arar.
-4. **Coin kontrolü:** Honeypot, açık mint/freeze yetkisi, en büyük 10 cüzdanın payı (> %60 ise elenir), coini çıkaranın kendisi mi, CoinGecko'da kayıtlı eski coin mi (borsada olma ihtimali).
+4. **Coin kontrolü:** Honeypot, açık mint/freeze yetkisi, en büyük 10 cüzdanın payı (> %50 ise elenir), coini çıkaranın kendisi mi, CoinGecko'da kayıtlı eski coin mi (borsada olma ihtimali).
 5. **Cüzdan kontrolü:** Cüzdanda SOL + USDC + USDT + bu coin toplamı **≥ 200.000$** olmalı ve coini hâlâ tutuyor olmalı (al-sat yapan botlar elenir). Cüzdan 14 günden yeniyse "taze cüzdan" olarak işaretlenir.
-6. Hepsi geçerse sanal **50$** ile alır.
+6. Hepsi geçerse sanal **10$** ile alır (başlangıç bakiyesi 100$, aynı anda en fazla 5 coin).
 7. Sonraki her çalışmada balinanın elindeki coin miktarına bakar:
    - Balina %40 satarsa bot da %40 satar.
    - Balina tamamen çıkarsa bot da çıkar.
-   - Balina zirvesinin %30 üstüne ekleme yaparsa bot 25$ ekler (en fazla 2 kez).
-   - Likidite %70 düşerse (rug şüphesi) bot hemen satar.
-   - 14 gün dolarsa bot pozisyonu kapatır.
+   - Balina zirvesinin %30 üstüne ekleme yaparsa bot 5$ ekler (en fazla 2 kez).
+   - Likidite %60 düşerse (rug şüphesi) bot hemen satar.
+   - 10 gün dolarsa veya zarar %50ye ulaşırsa bot pozisyonu kapatır.
 
 Sanal işlemlerde %1 komisyon ve likiditeye göre fiyat kayması (slippage) da hesaba katılır.
 
@@ -41,7 +41,7 @@ Sanal işlemlerde %1 komisyon ve likiditeye göre fiyat kayması (slippage) da h
 
 | Ayar | Anlamı |
 |---|---|
-| `baslangic_bakiye_usd` | Sanal başlangıç parası |
+| `baslangic_bakiye_usd` | Sanal başlangıç parası (100$) |
 | `islem_basi_usd` | Her yeni coine girilecek miktar |
 | `min_balina_alim_usd` | Bir cüzdanın o coine en az ne kadar alım yapması gerektiği |
 | `min_balina_cuzdan_usd` | Cüzdanın toplam en az değeri |

@@ -41,7 +41,7 @@ USDT_MINT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
 QUOTE_MINTS = {SOL_MINT, USDC_MINT, USDT_MINT}
 
 DEFAULT_CONFIG = {
-    "baslangic_bakiye_usd": 1000,
+    "baslangic_bakiye_usd": 100,
     "islem_basi_usd": 50,
     "ekleme_usd": 25,
     "max_ekleme": 2,
@@ -53,6 +53,7 @@ DEFAULT_CONFIG = {
     "max_havuz_yasi_gun": 30,
     "max_top10_yuzde": 60,
     "komisyon_yuzde": 1.0,
+    "sabit_islem_ucreti_usd": 0.05,
     "max_tutma_gun": 14,
     "rug_likidite_dusus_yuzde": 70,
     "stop_loss_yuzde": 0,
@@ -311,11 +312,12 @@ def add_signal(state, kind, text, extra=None):
 
 def paper_buy(state, cfg, pos, usd, price, liq, reason):
     usd = min(usd, state["nakit_usd"])
-    if usd < 1 or price <= 0:
+    fee = cfg.get("sabit_islem_ucreti_usd", 0)
+    if usd < 1 or price <= 0 or usd <= fee:
         return 0.0
     cost_factor = 1 + cfg["komisyon_yuzde"] / 100 + price_impact(usd, liq)
     eff_price = price * cost_factor
-    tokens = usd / eff_price
+    tokens = (usd - fee) / eff_price
     state["nakit_usd"] -= usd
     pos["tokens"] += tokens
     pos["toplam_alinan_token"] += tokens
@@ -331,6 +333,7 @@ def paper_sell(state, cfg, pos, tokens, price, liq, reason):
         return 0.0
     gross = tokens * price
     net = gross * max(0.0, 1 - cfg["komisyon_yuzde"] / 100 - price_impact(gross, liq))
+    net = max(0.0, net - cfg.get("sabit_islem_ucreti_usd", 0))
     share = tokens / pos["tokens"] if pos["tokens"] > 0 else 1
     cost_part = pos["maliyet_usd"] * share
     pnl = net - cost_part
@@ -350,7 +353,7 @@ def close_position(state, mint, reason):
     pnl = pos["gerceklesen_kar"]
     state["kapali"].insert(0, {
         "mint": mint, "sembol": pos["sembol"], "havuz": pos["havuz"],
-        "acilis": pos["acilis"], "kapanis": iso(),
+        "acilis": pos["acilis"], "kapanis": iso(), "acilis_ts": pos["acilis_ts"], "kapanis_ts": now_ts(),
         "yatirilan_usd": round(invested, 2), "donen_usd": round(pos["satis_usd"], 2),
         "kar_usd": round(pnl, 2), "kar_yuzde": round(100 * pnl / invested, 1) if invested else 0,
         "balinalar": list(pos["balinalar"].keys()), "sebep": reason,
@@ -710,6 +713,7 @@ def main():
     prune_cache(state)
     snapshot(state)
     state["son_calisma"] = iso()
+    state["son_calisma_ts"] = now_ts()
     state["ayarlar"] = cfg
     log(f"Bitti. GT {gt.calls} istek, RPC {rpc.calls} istek, toplam {state['toplam_deger']}$")
     state["log"] = (LOG + ["---"] + state.get("log", []))[:250]

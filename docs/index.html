@@ -2,143 +2,425 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DeFi Radar · Solana Balina Botu</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#071A21">
+<title>DeFi Radar</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 26 26%27%3E%3Ccircle cx=%2713%27 cy=%2713%27 r=%2711%27 fill=%27%23071A21%27 stroke=%27%23F2C14E%27 stroke-width=%272%27/%3E%3Cpath d=%27M13 13V3%27 stroke=%27%23F2C14E%27 stroke-width=%272.5%27/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;600;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--text:#e6edf3;--mute:#8b949e;--green:#3fb950;--red:#f85149;--blue:#58a6ff;--yellow:#d29922}
+:root{
+  --abyss:#071A21;      /* zemin */
+  --trench:#0D2A33;     /* yüzey */
+  --trench-2:#11333D;
+  --thermo:#1C4652;     /* çizgiler */
+  --foam:#DCEBE7;       /* metin */
+  --silt:#7E9C9A;       /* ikincil metin */
+  --sonar:#F2C14E;      /* sonar fosforu */
+  --gain:#4FD1A5;
+  --loss:#FF7A6B;
+  --display:"Unbounded",system-ui,sans-serif;
+  --body:"Manrope",system-ui,sans-serif;
+}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,Segoe UI,Roboto,sans-serif}
-header{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-header h1{font-size:18px;margin:0}
-.badge{background:#1f6feb33;color:var(--blue);border:1px solid #1f6feb;border-radius:20px;padding:2px 10px;font-size:12px}
-.mute{color:var(--mute)}
-main{padding:14px 16px;max-width:1200px;margin:auto}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
-.stat .k{color:var(--mute);font-size:12px}.stat .v{font-size:20px;font-weight:600;margin-top:4px}
-.pos{color:var(--green)}.neg{color:var(--red)}
-nav{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px}
-nav button{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer;white-space:nowrap;font-size:14px}
-nav button.on{background:#1f6feb;border-color:#1f6feb}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px;overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:13px}
-th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
-th{color:var(--mute);font-weight:500}
-a{color:var(--blue);text-decoration:none}
-.btn{display:inline-block;background:#238636;color:#fff;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;font-size:14px;margin:4px 6px 4px 0}
-.btn.gray{background:#30363d}
-.sig{padding:8px 0;border-bottom:1px solid var(--line)}
-.sig .t{color:var(--mute);font-size:12px}
-pre{white-space:pre-wrap;font-size:12px;color:var(--mute);margin:0}
-.hide{display:none}
-svg{width:100%;height:180px}
-.tag{font-size:11px;border-radius:4px;padding:1px 6px;background:#d2992233;color:var(--yellow)}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;color:var(--foam);font:500 15px/1.5 var(--body);
+  font-variant-numeric:tabular-nums;
+  background:
+    radial-gradient(120% 70% at 20% -10%, #0F3A45 0%, transparent 60%),
+    var(--abyss);
+  min-height:100vh;
+}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--sonar);outline-offset:3px;border-radius:6px}
+.wrap{max-width:1080px;margin:0 auto;padding:20px 20px 60px}
+
+/* üst şerit */
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{font:800 19px/1 var(--display);letter-spacing:-.01em;display:flex;align-items:center;gap:10px}
+.brand svg{flex:none}
+.paper{font:600 12px/1 var(--body);color:var(--sonar);border:1px solid #F2C14E55;border-radius:999px;padding:5px 10px}
+.status{display:flex;align-items:center;gap:8px;color:var(--silt);font-size:13px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--silt)}
+.dot.ok{background:var(--gain);box-shadow:0 0 0 4px #4FD1A522}
+.dot.slow{background:var(--sonar)}
+.dot.dead{background:var(--loss)}
+
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(260px,360px) 1fr;gap:40px;align-items:center;margin:34px 0 26px}
+.sonar-box{position:relative;aspect-ratio:1}
+#sonar{width:100%;height:100%;display:block}
+.sweep{transform-origin:200px 200px;animation:spin 6s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.sweep{animation:none}}
+.blip{cursor:pointer}
+.blip circle.core{transition:r .15s}
+.blip:hover circle.core,.blip:focus circle.core{r:9}
+.sonar-note{position:absolute;inset:auto 0 -6px;text-align:center;color:var(--silt);font-size:12.5px}
+
+.figure .label{color:var(--silt);font-size:14px;margin-bottom:6px}
+.big{font:600 clamp(46px,8vw,84px)/.95 var(--display);letter-spacing:-.035em;margin:0}
+.big .cents{font-weight:400;opacity:.55}
+.delta{font:600 18px/1.3 var(--body);margin-top:12px}
+.delta small{font-weight:500;color:var(--silt);font-size:14px;margin-left:6px}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 28px;margin-top:28px;max-width:440px}
+.fact b{display:block;font:600 20px/1.2 var(--display);letter-spacing:-.02em}
+.fact span{color:var(--silt);font-size:13px}
+
+/* özsermaye eğrisi */
+.curve{border-top:1px solid var(--thermo);border-bottom:1px solid var(--thermo);padding:14px 0 8px;margin-bottom:26px}
+.curve-head{display:flex;justify-content:space-between;color:var(--silt);font-size:13px;margin-bottom:6px}
+#eq{width:100%;height:120px;display:block}
+
+/* sekmeler */
+.tabs{display:flex;gap:4px;background:var(--trench);border:1px solid var(--thermo);border-radius:14px;padding:4px;overflow-x:auto;scrollbar-width:none;margin-bottom:18px}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:1 0 auto;background:none;border:0;color:var(--silt);font:600 14px/1 var(--body);padding:11px 16px;border-radius:10px;cursor:pointer;white-space:nowrap}
+.tabs button[aria-selected=true]{background:var(--trench-2);color:var(--foam);box-shadow:inset 0 0 0 1px var(--thermo)}
+.tabs .count{font-weight:500;color:var(--silt);margin-left:6px}
+[hidden]{display:none!important}
+
+/* pozisyonlar */
+.pos{background:var(--trench);border:1px solid var(--thermo);border-radius:16px;padding:16px 18px;margin-bottom:10px;scroll-margin-top:20px}
+.pos.flash{box-shadow:0 0 0 2px var(--sonar)}
+.pos-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.sym{font:600 19px/1.2 var(--display);letter-spacing:-.01em}
+.fresh{font:600 11.5px/1 var(--body);color:var(--abyss);background:var(--sonar);border-radius:6px;padding:3px 7px;margin-left:8px;vertical-align:3px}
+.pl{font:600 19px/1.2 var(--display);letter-spacing:-.02em;text-align:right}
+.sub{display:flex;justify-content:space-between;gap:12px;color:var(--silt);font-size:13.5px;margin-top:3px}
+.hold{margin-top:14px}
+.hold-row{display:flex;justify-content:space-between;font-size:13px;color:var(--silt);margin-bottom:6px}
+.hold-row b{color:var(--foam);font-weight:600}
+.bar{height:6px;border-radius:3px;background:#1C465299;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--sonar);border-radius:3px}
+.links{display:flex;gap:16px;margin-top:12px;font-size:13.5px}
+.links a{color:var(--foam);text-decoration:none;border-bottom:1px solid var(--thermo);padding-bottom:1px}
+.links a:hover{border-color:var(--sonar)}
+
+/* akış */
+.feed{list-style:none;margin:0;padding:0}
+.feed li{display:grid;grid-template-columns:30px 1fr;gap:12px;padding:13px 0;border-bottom:1px solid #1C465288}
+.glyph{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-size:14px;font-weight:700;background:var(--trench)}
+.g-al{color:var(--sonar);box-shadow:inset 0 0 0 1px #F2C14E66}
+.g-sat,.g-loss{color:var(--loss);box-shadow:inset 0 0 0 1px #FF7A6B55}
+.g-ekle,.g-gain{color:var(--gain);box-shadow:inset 0 0 0 1px #4FD1A555}
+.g-red,.g-balina{color:var(--silt);box-shadow:inset 0 0 0 1px var(--thermo)}
+.feed .msg{font-size:14.5px;overflow-wrap:anywhere}
+.feed .msg a{color:var(--sonar);text-decoration:none}
+.feed .when{color:var(--silt);font-size:12.5px;margin-top:2px}
+.feed li.muted .msg{color:var(--silt)}
+.filter{display:flex;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+.chip{background:none;border:1px solid var(--thermo);color:var(--silt);border-radius:999px;padding:6px 12px;font:600 13px/1 var(--body);cursor:pointer}
+.chip[aria-pressed=true]{color:var(--foam);border-color:var(--silt)}
+
+/* tablolar */
+.table{width:100%;border-collapse:collapse;font-size:14px}
+.table th{color:var(--silt);font-weight:500;text-align:left;padding:8px 10px;border-bottom:1px solid var(--thermo);font-size:13px}
+.table td{padding:12px 10px;border-bottom:1px solid #1C465288;white-space:nowrap}
+.table td.num,.table th.num{text-align:right}
+.scroll{overflow-x:auto;background:var(--trench);border:1px solid var(--thermo);border-radius:16px;padding:4px 8px}
+
+/* ayarlar */
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-bottom:22px}
+.rule{background:var(--trench);border:1px solid var(--thermo);border-radius:14px;padding:14px 16px}
+.rule b{font:600 20px/1.2 var(--display);letter-spacing:-.02em;display:block;margin-bottom:4px}
+.rule span{color:var(--silt);font-size:13.5px}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:22px}
+.btn{font:700 14px/1 var(--body);border-radius:12px;padding:13px 18px;cursor:pointer;border:0;background:var(--sonar);color:var(--abyss)}
+.btn.ghost{background:none;color:var(--foam);box-shadow:inset 0 0 0 1px var(--thermo)}
+.howto{color:var(--silt);font-size:14px;max-width:68ch}
+.howto b{color:var(--foam)}
+details{margin-top:18px;background:var(--trench);border:1px solid var(--thermo);border-radius:14px;padding:12px 16px}
+summary{cursor:pointer;font-weight:600}
+pre{white-space:pre-wrap;font:12.5px/1.55 ui-monospace,Menlo,monospace;color:var(--silt);margin:12px 0 0;max-height:420px;overflow:auto}
+
+.empty{padding:34px 20px;text-align:center;color:var(--silt);background:var(--trench);border:1px dashed var(--thermo);border-radius:16px}
+.empty b{display:block;color:var(--foam);font:600 16px/1.4 var(--display);margin-bottom:6px}
+.gain{color:var(--gain)}.loss{color:var(--loss)}
+
+@media (max-width:760px){
+  .wrap{padding:16px 14px 50px}
+  .hero{grid-template-columns:1fr;gap:26px;margin-top:22px}
+  .sonar-box{max-width:300px;margin:0 auto;width:100%}
+  .figure{text-align:center}
+  .facts{margin:24px auto 0;text-align:left}
+  .status{width:100%}
+}
 </style>
 </head>
 <body>
-<header>
-  <h1>🐋 DeFi Radar</h1>
-  <span class="badge">SANAL PARA · Solana</span>
-  <span class="mute" id="last">yükleniyor…</span>
-</header>
-<main>
-  <div class="stats" id="stats"></div>
-  <div class="card"><svg id="chart" viewBox="0 0 600 180" preserveAspectRatio="none"></svg></div>
-  <nav id="tabs">
-    <button data-t="acik" class="on">Açık pozisyonlar</button>
-    <button data-t="sinyal">Sinyaller</button>
-    <button data-t="kapali">Kapananlar</button>
-    <button data-t="balina">Balinalar</button>
-    <button data-t="log">Log</button>
-    <button data-t="ayar">Ayarlar & İndir</button>
-  </nav>
-  <section id="acik"></section>
-  <section id="sinyal" class="hide"></section>
-  <section id="kapali" class="hide"></section>
-  <section id="balina" class="hide"></section>
-  <section id="log" class="hide"></section>
-  <section id="ayar" class="hide"></section>
-</main>
-<script>
-const $=s=>document.querySelector(s);
-const usd=(v,d=2)=>(v<0?'-':'')+'$'+Math.abs(+v||0).toLocaleString('tr-TR',{minimumFractionDigits:d,maximumFractionDigits:d});
-const cls=v=>v>=0?'pos':'neg';
-const sh=a=>a?a.slice(0,4)+'…'+a.slice(-4):'?';
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let S=null;
+<div class="wrap">
 
-document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{
-  document.querySelectorAll('#tabs button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
-  document.querySelectorAll('main section').forEach(s=>s.classList.add('hide'));$('#'+b.dataset.t).classList.remove('hide');
-});
+  <header class="top">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11.5" fill="none" stroke="#F2C14E" stroke-width="1.5"/><circle cx="13" cy="13" r="6" fill="none" stroke="#F2C14E" stroke-opacity=".5" stroke-width="1.5"/><path d="M13 13 L13 1.5" stroke="#F2C14E" stroke-width="2" stroke-linecap="round"/><circle cx="18" cy="9" r="2" fill="#4FD1A5"/></svg>
+      DeFi Radar
+      <span class="paper">Sanal para</span>
+    </div>
+    <div class="status"><span class="dot" id="dot"></span><span id="status">Veriler yükleniyor</span></div>
+  </header>
+
+  <section class="hero">
+    <div class="sonar-box">
+      <svg id="sonar" viewBox="0 0 400 400" role="img" aria-label="Açık pozisyonların sonar görünümü"></svg>
+      <div class="sonar-note" id="sonarNote"></div>
+    </div>
+    <div class="figure">
+      <div class="label">Kasadaki toplam değer</div>
+      <p class="big" id="total">—</p>
+      <div class="delta" id="delta"></div>
+      <div class="facts" id="facts"></div>
+    </div>
+  </section>
+
+  <section class="curve" aria-label="Bakiye eğrisi">
+    <div class="curve-head"><span>Bakiyenin seyri</span><span id="curveRange"></span></div>
+    <svg id="eq" viewBox="0 0 1000 120" preserveAspectRatio="none" aria-hidden="true"></svg>
+  </section>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-t="acik">Açık işlemler<span class="count" id="cAcik"></span></button>
+    <button role="tab" aria-selected="false" data-t="akis">Akış</button>
+    <button role="tab" aria-selected="false" data-t="gecmis">Geçmiş<span class="count" id="cGecmis"></span></button>
+    <button role="tab" aria-selected="false" data-t="balina">Balinalar<span class="count" id="cBalina"></span></button>
+    <button role="tab" aria-selected="false" data-t="ayar">Ayarlar</button>
+  </nav>
+
+  <section id="acik"></section>
+  <section id="akis" hidden></section>
+  <section id="gecmis" hidden></section>
+  <section id="balina" hidden></section>
+  <section id="ayar" hidden></section>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const fmt = new Intl.NumberFormat('tr-TR',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2});
+const fmt0 = new Intl.NumberFormat('tr-TR',{style:'currency',currency:'USD',maximumFractionDigits:0});
+const usd = v => fmt.format(+v||0);
+const usdK = v => { v=+v||0; const n=(x,d)=>x.toLocaleString('tr-TR',{maximumFractionDigits:d}); if(Math.abs(v)>=1e6) return '$'+n(v/1e6,1)+' Mn'; if(Math.abs(v)>=1e3) return '$'+n(v/1e3,0)+' bin'; return '$'+n(v,0); };
+const sign = v => (v>0?'+':'') ;
+const pct = v => sign(v)+(v).toLocaleString('tr-TR',{maximumFractionDigits:1})+'%';
+const tone = v => v>=0?'gain':'loss';
+const short = a => a ? a.slice(0,4)+'…'+a.slice(-4) : '?';
+const esc = s => String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const parseT = s => s ? new Date(s.replace(' UTC','Z').replace(' ','T')+(s.length===16?':00Z':'')) : null;
+function ago(ts){
+  if(!ts) return '';
+  const d=(Date.now()-ts)/1000;
+  if(d<90) return 'az önce';
+  if(d<3600) return Math.round(d/60)+' dk önce';
+  if(d<86400) return Math.round(d/3600)+' saat önce';
+  return Math.round(d/86400)+' gün önce';
+}
+const tsOf = s => { const d=parseT(s); return d&&!isNaN(d)?d.getTime():null; };
+const clock = s => { const d=parseT(s); return d&&!isNaN(d)?d.toLocaleString('tr-TR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):s; };
+
+let S=null, feedFilter='hepsi';
+
+/* sekmeler */
+document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>openTab(b.dataset.t)));
+function openTab(t){
+  document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-selected',x.dataset.t===t));
+  ['acik','akis','gecmis','balina','ayar'].forEach(id=>$('#'+id).hidden = id!==t);
+}
 
 async function load(){
   try{
-    const r=await fetch('data/state.json?t='+Date.now());
-    if(!r.ok)throw 0;
-    S=await r.json();render();
-  }catch(e){$('#last').textContent='Henüz veri yok — bot ilk kez çalışınca dolacak.';}
+    const r=await fetch('data/state.json?t='+Date.now(),{cache:'no-store'});
+    if(!r.ok) throw new Error();
+    S=await r.json(); render();
+  }catch(e){
+    $('#status').textContent='Bot henüz ilk taramasını yapmadı';
+    drawSonar([]); $('#sonarNote').textContent='';
+  }
 }
 
 function render(){
-  const st=S, start=st.baslangic_usd||1000, total=st.toplam_deger??st.nakit_usd, pnl=total-start;
-  const closed=st.kapali||[], wins=closed.filter(c=>c.kar_usd>0).length;
-  $('#last').textContent='Son çalışma: '+(st.son_calisma||'-');
-  $('#stats').innerHTML=[
-    ['Toplam değer',usd(total),''],
-    ['Kâr / Zarar',usd(pnl)+' ('+(100*pnl/start).toFixed(1)+'%)',cls(pnl)],
-    ['Nakit',usd(st.nakit_usd),''],
-    ['Açık pozisyon',Object.keys(st.acik||{}).length+' adet · '+usd(st.pozisyon_degeri||0),''],
-    ['Kapanan işlem',closed.length+(closed.length?' · %'+Math.round(100*wins/closed.length)+' kazanç':''),''],
-    ['Takip edilen balina',Object.keys(st.balinalar||{}).length,''],
-  ].map(([k,v,c])=>`<div class="stat"><div class="k">${k}</div><div class="v ${c}">${v}</div></div>`).join('');
-  chart(st.equity||[],start);
+  const st=S, start=st.baslangic_usd||100;
+  const open=Object.values(st.acik||{});
+  const closed=st.kapali||[];
+  const total=st.toplam_deger ?? st.nakit_usd;
+  const pnl=total-start;
 
-  const op=Object.values(st.acik||{});
-  $('#acik').innerHTML=`<div class="card">${op.length?`<table><tr><th>Coin</th><th>Açılış</th><th>Yatırılan</th><th>Şu an</th><th>K/Z</th><th>Balina elinde</th><th>Likidite</th><th>Balina</th></tr>`+
-   op.map(p=>{const val=p.tokens*(p.son_fiyat||0), pl=val+(p.satis_usd||0)-p.toplam_yatirilan;
-     return `<tr><td><a target=_blank href="https://www.geckoterminal.com/solana/pools/${p.havuz}">${esc(p.sembol)}</a> ${p.taze_cuzdan?'<span class=tag>taze cüzdan</span>':''}</td>
-     <td>${p.acilis}</td><td>${usd(p.toplam_yatirilan)}</td><td>${usd(val)}</td><td class="${cls(pl)}">${usd(pl)} (${(100*pl/p.toplam_yatirilan).toFixed(1)}%)</td>
-     <td>%${Math.round(100*(p.balina_oran??1))}</td><td>${usd(p.son_likidite,0)}</td>
-     <td>${Object.keys(p.balinalar).map(w=>`<a target=_blank href="https://solscan.io/account/${w}">${sh(w)}</a>`).join(' ')}</td></tr>`}).join('')+'</table>':'<span class=mute>Açık pozisyon yok. Bot büyük para giren cüzdan arıyor…</span>'}</div>`;
+  /* durum */
+  const last=(st.son_calisma_ts?st.son_calisma_ts*1000:tsOf(st.son_calisma));
+  const mins=last?(Date.now()-last)/60000:999;
+  $('#dot').className='dot '+(mins<25?'ok':mins<60?'slow':'dead');
+  $('#status').textContent = mins<60 ? 'Son tarama '+ago(last) : 'Bot '+ago(last)+' taradı, GitHub Actions durmuş olabilir';
 
-  $('#sinyal').innerHTML=`<div class="card">${(st.sinyaller||[]).map(s=>`<div class="sig"><div class="t">${s.zaman}</div>${esc(s.mesaj).replace(/(https:\/\/\S+)/g,'<a target=_blank href="$1">grafik</a>')}</div>`).join('')||'<span class=mute>Henüz sinyal yok.</span>'}</div>`;
+  /* hero */
+  const [whole,cents]=usd(total).split(',');
+  $('#total').innerHTML=esc(whole)+'<span class="cents">,'+esc(cents)+'</span>';
+  $('#delta').innerHTML=`<span class="${tone(pnl)}">${sign(pnl)}${usd(pnl)} (${pct(100*pnl/start)})</span><small>${usd(start)} ile başladı</small>`;
+  const wins=closed.filter(c=>c.kar_usd>0).length;
+  $('#facts').innerHTML=[
+    [usd(st.nakit_usd),'boşta bekleyen nakit'],
+    [usd(st.pozisyon_degeri||0),`${open.length} coinde duruyor`],
+    [closed.length?`%${Math.round(100*wins/closed.length)}`:'—', closed.length?`${closed.length} kapanan işlemin kârlı olanı`:'henüz kapanan işlem yok'],
+    [Object.keys(st.balinalar||{}).length,'takip edilen balina'],
+  ].map(([b,s])=>`<div class="fact"><b>${b}</b><span>${s}</span></div>`).join('');
 
-  $('#kapali').innerHTML=`<div class="card">${closed.length?`<table><tr><th>Coin</th><th>Açılış</th><th>Kapanış</th><th>Yatırılan</th><th>Dönen</th><th>K/Z</th><th>Sebep</th></tr>`+
-   closed.map(c=>`<tr><td>${esc(c.sembol)}</td><td>${c.acilis}</td><td>${c.kapanis}</td><td>${usd(c.yatirilan_usd)}</td><td>${usd(c.donen_usd)}</td><td class="${cls(c.kar_usd)}">${usd(c.kar_usd)} (${c.kar_yuzde}%)</td><td>${esc(c.sebep)}</td></tr>`).join('')+'</table>':'<span class=mute>Henüz kapanan işlem yok.</span>'}</div>`;
+  $('#cAcik').textContent=open.length||'';
+  $('#cGecmis').textContent=closed.length||'';
+  $('#cBalina').textContent=Object.keys(st.balinalar||{}).length||'';
 
-  const wl=Object.entries(st.balinalar||{}).sort((a,b)=>(b[1].cuzdan_usd||0)-(a[1].cuzdan_usd||0));
-  $('#balina').innerHTML=`<div class="card">${wl.length?`<table><tr><th>Cüzdan</th><th>Değer</th><th>SOL</th><th>Stable</th><th>Yaş</th><th>Coin sayısı</th><th>Son görülme</th></tr>`+
-   wl.map(([w,d])=>`<tr><td><a target=_blank href="https://solscan.io/account/${w}">${sh(w)}</a> ${d.taze?'<span class=tag>taze</span>':''}</td><td>${usd(d.cuzdan_usd,0)}</td><td>${d.sol}</td><td>${usd(d.stable,0)}</td><td>${d.yas_gun!=null?d.yas_gun+' gün':'eski'}</td><td>${d.coinler.length}</td><td>${d.son_gorulme}</td></tr>`).join('')+'</table>':'<span class=mute>Henüz balina bulunmadı.</span>'}</div>`;
-
-  $('#log').innerHTML=`<div class="card"><pre>${esc((st.log||[]).join('\n'))}</pre></div>`;
-
-  const a=st.ayarlar||{};
-  $('#ayar').innerHTML=`<div class="card">
-   <button class="btn" onclick="dl('data/islemler.csv','islemler.csv')">⬇️ İşlem kayıtları (CSV)</button>
-   <button class="btn gray" onclick="dlState()">⬇️ Tüm veri (JSON)</button>
-   <p class="mute">Ayarları değiştirmek için GitHub'da <b>config.json</b> dosyasını düzenle. Sıfırlamak için Actions → DeFi Radar Bot → Run workflow → "evet".</p>
-   <table>${Object.entries(a).map(([k,v])=>`<tr><td class=mute>${k}</td><td>${v}</td></tr>`).join('')}</table></div>`;
+  drawSonar(open);
+  drawCurve(st.equity||[],start);
+  renderOpen(open);
+  renderFeed();
+  renderHistory(closed);
+  renderWhales();
+  renderSettings();
 }
 
-function chart(eq,start){
-  const svg=$('#chart');
-  if(eq.length<2){svg.innerHTML='<text x="300" y="95" fill="#8b949e" text-anchor="middle" font-size="13">Grafik birkaç çalışmadan sonra oluşacak</text>';return;}
-  const ys=eq.map(e=>e[1]).concat([start]),mn=Math.min(...ys),mx=Math.max(...ys),rg=(mx-mn)||1;
-  const X=i=>i/(eq.length-1)*600,Y=v=>170-(v-mn)/rg*160;
-  const d=eq.map((e,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(e[1]).toFixed(1)).join(' ');
-  const col=eq[eq.length-1][1]>=start?'#3fb950':'#f85149';
-  svg.innerHTML=`<line x1=0 x2=600 y1=${Y(start)} y2=${Y(start)} stroke="#30363d" stroke-dasharray="4"/><path d="${d}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+/* sonar: açı = pozisyonun yaşı (saat yönünde, tepeden), yarıçap = kâr/zarar */
+function drawSonar(open){
+  const svg=$('#sonar'), C=200, R=180;
+  const maxDays=(S&&S.ayarlar&&S.ayarlar.max_tutma_gun)||10;
+  const stop=(S&&S.ayarlar&&S.ayarlar.stop_loss_yuzde)||50;
+  const rOf=p=>{ /* -stop% merkez, 0% orta halka, +100% dış halka */
+    const c=Math.max(-stop,Math.min(100,p));
+    return c<0 ? 25+(c+stop)/stop*(R*0.5-25) : R*0.5+(c/100)*(R*0.5-14);
+  };
+  let h=`<defs>
+    <radialGradient id="disc" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#0F3A45"/><stop offset="1" stop-color="#0A2730"/></radialGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#F2C14E" stop-opacity="0"/><stop offset="1" stop-color="#F2C14E" stop-opacity=".35"/></linearGradient>
+  </defs>
+  <circle cx="${C}" cy="${C}" r="${R}" fill="url(#disc)" stroke="#1C4652"/>`;
+  [0.25,0.75].forEach(f=>h+=`<circle cx="${C}" cy="${C}" r="${R*f}" fill="none" stroke="#1C4652" stroke-dasharray="2 5"/>`);
+  h+=`<circle cx="${C}" cy="${C}" r="${R*0.5}" fill="none" stroke="#7E9C9A" stroke-opacity=".55"/>`;
+  h+=`<line x1="${C}" y1="${C-R}" x2="${C}" y2="${C+R}" stroke="#1C4652"/><line x1="${C-R}" y1="${C}" x2="${C+R}" y2="${C}" stroke="#1C4652"/>`;
+  h+=`<text x="${C+4}" y="${C-R*0.5-6}" fill="#7E9C9A" font-size="11" font-family="Manrope, system-ui, sans-serif">0%</text>`;
+  h+=`<text x="${C+4}" y="${C-R+16}" fill="#7E9C9A" font-size="11" font-family="Manrope, system-ui, sans-serif">+100%</text>`;
+  /* süpürme */
+  h+=`<g class="sweep"><path d="M${C} ${C} L${C} ${C-R} A${R} ${R} 0 0 1 ${C+R*Math.sin(Math.PI/5)} ${C-R*Math.cos(Math.PI/5)} Z" fill="url(#beam)" transform="rotate(-36 ${C} ${C})"/><line x1="${C}" y1="${C}" x2="${C}" y2="${C-R}" stroke="#F2C14E" stroke-width="1.5"/></g>`;
+  open.forEach((p,i)=>{
+    const val=p.tokens*(p.son_fiyat||0), pl=val+(p.satis_usd||0)-p.toplam_yatirilan, plp=p.toplam_yatirilan?100*pl/p.toplam_yatirilan:0;
+    const days=(Date.now()/1000-(p.acilis_ts||0))/86400;
+    const a=Math.min(1,days/maxDays)*2*Math.PI*0.92 + i*0.07;
+    const r=rOf(plp), x=C+r*Math.sin(a), y=C-r*Math.cos(a), col=plp>=0?'#4FD1A5':'#FF7A6B';
+    h+=`<g class="blip" tabindex="0" role="button" aria-label="${esc(p.sembol)} ${pct(plp)}" data-m="${esc(p.mint)}">
+      <circle cx="${x}" cy="${y}" r="16" fill="${col}" fill-opacity=".12"/>
+      <circle class="core" cx="${x}" cy="${y}" r="6" fill="${col}"/>
+      <text x="${x>C+60?x-11:x+11}" y="${y+4}" text-anchor="${x>C+60?'end':'start'}" fill="#DCEBE7" font-size="12.5" font-weight="700" font-family="Manrope, system-ui, sans-serif">${esc(p.sembol)}</text></g>`;
+  });
+  svg.innerHTML=h;
+  svg.querySelectorAll('.blip').forEach(g=>{
+    const go=()=>{openTab('acik');const el=document.getElementById('p-'+g.dataset.m);if(el){el.scrollIntoView({behavior:'smooth',block:'center'});el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1400);}};
+    g.addEventListener('click',go); g.addEventListener('keydown',e=>{if(e.key==='Enter')go();});
+  });
+  $('#sonarNote').textContent = open.length ? 'Merkeze yakın: zararda. Dışa doğru: kârda. Saat yönünde: daha eski.' : 'Derinlik taranıyor, henüz pozisyon yok';
 }
 
-async function dl(url,name){
-  const r=await fetch(url+'?t='+Date.now());
-  if(!r.ok){alert('Henüz işlem kaydı yok.');return;}
-  const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();
+function drawCurve(eq,start){
+  const svg=$('#eq');
+  if(eq.length<2){svg.innerHTML=`<text x="500" y="66" text-anchor="middle" fill="#7E9C9A" font-size="14" font-family="Manrope, system-ui, sans-serif">Eğri birkaç taramadan sonra çizilecek</text>`;$('#curveRange').textContent='';return;}
+  const ys=eq.map(e=>e[1]).concat(start), lo=Math.min(...ys), hi=Math.max(...ys), rg=(hi-lo)||1;
+  const t0=eq[0][0], t1=eq[eq.length-1][0], tr=(t1-t0)||1;
+  const X=t=>(t-t0)/tr*1000, Y=v=>110-(v-lo)/rg*100;
+  const pts=eq.map(e=>X(e[0]).toFixed(1)+','+Y(e[1]).toFixed(1));
+  const up=eq[eq.length-1][1]>=start, col=up?'#4FD1A5':'#FF7A6B';
+  svg.innerHTML=`<defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".22"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
+    <line x1="0" x2="1000" y1="${Y(start)}" y2="${Y(start)}" stroke="#7E9C9A" stroke-opacity=".5" stroke-dasharray="3 5" vector-effect="non-scaling-stroke"/>
+    <polygon points="0,120 ${pts.join(' ')} 1000,120" fill="url(#fill)"/>
+    <polyline points="${pts.join(' ')}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`;
+  $('#curveRange').textContent=`en düşük ${usd(lo)}, en yüksek ${usd(hi)}`;
 }
-function dlState(){if(!S)return;const b=new Blob([JSON.stringify(S,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='defi-radar-veri.json';a.click();}
 
-load();setInterval(load,60000);
+function renderOpen(open){
+  if(!open.length){$('#acik').innerHTML=`<div class="empty"><b>Açık işlem yok</b>Bot, yeni Solana coinlerine büyük para basan cüzdanları arıyor. Bulduğunda buraya düşecek.</div>`;return;}
+  open.sort((a,b)=>b.acilis_ts-a.acilis_ts);
+  $('#acik').innerHTML=open.map(p=>{
+    const val=p.tokens*(p.son_fiyat||0), pl=val+(p.satis_usd||0)-p.toplam_yatirilan, plp=p.toplam_yatirilan?100*pl/p.toplam_yatirilan:0;
+    const held=Math.round(100*(p.balina_oran??1));
+    const whales=Object.keys(p.balinalar||{});
+    return `<article class="pos" id="p-${esc(p.mint)}">
+      <div class="pos-head">
+        <div><span class="sym">${esc(p.sembol)}</span>${p.taze_cuzdan?'<span class="fresh">taze cüzdan</span>':''}</div>
+        <div class="pl ${tone(pl)}">${sign(pl)}${usd(pl)}</div>
+      </div>
+      <div class="sub"><span>${ago(p.acilis_ts*1000)} açıldı, ${usd(p.toplam_yatirilan)} yatırıldı${p.ekleme_sayisi?`, ${p.ekleme_sayisi} kez eklendi`:''}</span><span class="${tone(pl)}">${pct(plp)}</span></div>
+      <div class="hold">
+        <div class="hold-row"><span>Balina hâlâ elinde tutuyor</span><b>%${held}</b></div>
+        <div class="bar"><i style="width:${Math.max(2,Math.min(100,held))}%"></i></div>
+      </div>
+      <div class="sub" style="margin-top:12px"><span>Şu anki değer ${usd(val)}${p.satis_usd?`, satıştan gelen ${usd(p.satis_usd)}`:''}</span><span>Likidite ${usdK(p.son_likidite)}</span></div>
+      <div class="links">
+        <a href="https://www.geckoterminal.com/solana/pools/${esc(p.havuz)}" target="_blank" rel="noopener">Grafik</a>
+        ${whales.map((w,i)=>`<a href="https://solscan.io/account/${esc(w)}" target="_blank" rel="noopener">${whales.length>1?`Balina ${i+1}`:'Balina cüzdanı'}</a>`).join('')}
+      </div>
+    </article>`;}).join('');
+}
+
+const FILTERS=[['hepsi','Hepsi'],['islem','Sadece işlemler'],['red','Elenenler']];
+const GLYPH={al:['g-al','▲'],ekle:['g-ekle','+'],sat:['g-sat','▼'],balina:['g-balina','≈'],red:['g-red','×']};
+function renderFeed(){
+  const all=S.sinyaller||[];
+  const list=all.filter(s=>feedFilter==='hepsi'||(feedFilter==='red'?s.tur==='red':s.tur!=='red'));
+  const chips=`<div class="filter">${FILTERS.map(([k,l])=>`<button class="chip" aria-pressed="${k===feedFilter}" data-f="${k}">${l}</button>`).join('')}</div>`;
+  const body=list.length?`<ul class="feed">${list.map(s=>{
+    let g=GLYPH[s.tur]||['g-red','•'];
+    if(s.tur==='kapat') g=s.mesaj.includes('+')?['g-gain','✓']:['g-loss','✓'];
+    const msg=esc(s.mesaj.replace(/^[^\wÇĞİÖŞÜçğıöşü]+/,'')).replace(/(https:\/\/\S+)/g,'<a href="$1" target="_blank" rel="noopener">grafiği aç</a>').replace(/\n/g,' ');
+    return `<li class="${s.tur==='red'?'muted':''}"><span class="glyph ${g[0]}" aria-hidden="true">${g[1]}</span><div><div class="msg">${msg}</div><div class="when">${ago(s.ts*1000)}</div></div></li>`;}).join('')}</ul>`
+    :`<div class="empty"><b>Akış boş</b>Bot bir balinayı yakaladığında ya da bir coini elediğinde burada görünecek.</div>`;
+  $('#akis').innerHTML=chips+body;
+  $('#akis').querySelectorAll('.chip').forEach(c=>c.addEventListener('click',()=>{feedFilter=c.dataset.f;renderFeed();}));
+}
+
+function renderHistory(closed){
+  if(!closed.length){$('#gecmis').innerHTML=`<div class="empty"><b>Henüz kapanan işlem yok</b>Balina sattığında ya da bir koruma kuralı devreye girdiğinde işlem buraya taşınır.</div>`;return;}
+  const sum=closed.reduce((a,c)=>a+c.kar_usd,0);
+  $('#gecmis').innerHTML=`<div class="scroll"><table class="table"><thead><tr><th>Coin</th><th>Açılış</th><th>Kapanış</th><th class="num">Yatırılan</th><th class="num">Dönen</th><th class="num">Sonuç</th><th>Neden kapandı</th></tr></thead><tbody>
+    ${closed.map(c=>`<tr><td><b>${esc(c.sembol)}</b></td><td>${clock(c.acilis)}</td><td>${clock(c.kapanis)}</td><td class="num">${usd(c.yatirilan_usd)}</td><td class="num">${usd(c.donen_usd)}</td><td class="num ${tone(c.kar_usd)}">${sign(c.kar_usd)}${usd(c.kar_usd)} (${pct(c.kar_yuzde)})</td><td>${esc(c.sebep)}</td></tr>`).join('')}
+    </tbody><tfoot><tr><td colspan="5" style="color:var(--silt)">Kapanan işlemlerin toplamı</td><td class="num ${tone(sum)}"><b>${sign(sum)}${usd(sum)}</b></td><td></td></tr></tfoot></table></div>`;
+}
+
+function renderWhales(){
+  const wl=Object.entries(S.balinalar||{}).sort((a,b)=>(b[1].cuzdan_usd||0)-(a[1].cuzdan_usd||0));
+  if(!wl.length){$('#balina').innerHTML=`<div class="empty"><b>Henüz balina yok</b>Eşikleri geçen ilk cüzdan bulunduğunda burada listelenecek.</div>`;return;}
+  $('#balina').innerHTML=`<div class="scroll"><table class="table"><thead><tr><th>Cüzdan</th><th class="num">Toplam değer</th><th class="num">SOL</th><th class="num">Stable</th><th>Cüzdan yaşı</th><th class="num">Girdiği coin</th><th>Son görülme</th></tr></thead><tbody>
+    ${wl.map(([w,d])=>`<tr><td><a href="https://solscan.io/account/${esc(w)}" target="_blank" rel="noopener">${short(w)}</a>${d.taze?'<span class="fresh">taze</span>':''}</td><td class="num">${usdK(d.cuzdan_usd)}</td><td class="num">${(d.sol||0).toLocaleString('tr-TR')}</td><td class="num">${usdK(d.stable)}</td><td>${d.yas_gun!=null?d.yas_gun.toLocaleString('tr-TR')+' gün':'eski cüzdan'}</td><td class="num">${(d.coinler||[]).length}</td><td>${clock(d.son_gorulme)}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+function renderSettings(){
+  const a=S.ayarlar||{};
+  const rules=[
+    [usd(a.islem_basi_usd),'her yeni coine girilen miktar'],
+    [`${a.max_acik_pozisyon} coin`,'aynı anda en fazla açık işlem'],
+    [`${usd(a.ekleme_usd)} × ${a.max_ekleme}`,'balina pozisyonunu büyütürse yapılan ekleme'],
+    [a.stop_loss_yuzde?`%${a.stop_loss_yuzde}`:'kapalı','zarar bu seviyeye gelince işlem kapanır'],
+    [`%${a.rug_likidite_dusus_yuzde}`,'likidite bu kadar düşerse rug sayılıp çıkılır'],
+    [`${a.max_tutma_gun} gün`,'bir coinin en fazla tutulacağı süre'],
+    [usdK(a.min_balina_alim_usd),'bir cüzdanın o coine en az alımı'],
+    [usdK(a.min_balina_cuzdan_usd),'balina sayılmak için en az cüzdan değeri'],
+    [usdK(a.min_likidite_usd),'havuzda olması gereken en az likidite'],
+    [`%${a.max_top10_yuzde}`,'en büyük 10 cüzdanın payı bunu geçerse coin elenir'],
+    [`%${a.komisyon_yuzde} + ${usd(a.sabit_islem_ucreti_usd)}`,'her alım ve satışta düşülen sanal masraf'],
+  ];
+  $('#ayar').innerHTML=`
+    <div class="rules">${rules.map(([b,s])=>`<div class="rule"><b>${b}</b><span>${s}</span></div>`).join('')}</div>
+    <div class="actions">
+      <button class="btn" id="dlCsv">İşlem kayıtlarını indir</button>
+      <button class="btn ghost" id="dlJson">Tüm veriyi indir</button>
+    </div>
+    <p class="howto">Bir ayarı değiştirmek için GitHub'da <b>config.json</b> dosyasını açıp kalem simgesiyle düzenle; bir sonraki taramada geçerli olur. Bakiyeyi sıfırlamak için <b>Actions</b> sekmesinde <b>DeFi Radar Bot</b>'u seç, <b>Run workflow</b>'a bas ve kutuya <b>evet</b> yaz.</p>
+    <details><summary>Botun son kayıtları</summary><pre>${esc((S.log||[]).join('\n'))}</pre></details>`;
+  $('#dlCsv').onclick=async()=>{
+    const r=await fetch('data/islemler.csv?t='+Date.now(),{cache:'no-store'});
+    if(!r.ok){alert('Henüz işlem kaydı yok.');return;}
+    save(await r.blob(),'islemler.csv');
+  };
+  $('#dlJson').onclick=()=>save(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}),'defi-radar-veri.json');
+}
+function save(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();}
+
+load();
+setInterval(load,60000);
 </script>
 </body>
 </html>
