@@ -10,12 +10,12 @@ Bot onların yaptığını **sanal parayla** kopyalar: balina alınca alır, bal
 Her çalışma yaklaşık 7,5 dakika sürer. Bot bu sürede döngü halinde çalışır:
 
 1. **Tarama:** Solana'daki trend (son 5 dk ve 1 saat) ve yeni havuzları alır, son 1 saatte en çok hacim yapanlardan başlayarak tek tek tarar. Bir çalışmada onlarca havuz taranır.
-2. **Balina davranışı:** Tek cüzdandan ≥ 20.000$ alım arar. Şu durumlarda sinyal elenir:
-   - Son alım 4 saatten eskiyse.
+2. **Balina davranışı:** Tek cüzdanın son 2 saatte ≥ 5.000$ alım yaptığı coinleri arar. Şu durumlarda sinyal elenir:
    - Balina zaten satıyorsa.
+   - İşlem fiyatları tutarsızsa ya da hacim likiditenin 60 katını aşıyorsa (sahte hacim şüphesi).
    - Fiyat balinanın giriş ortalamasından %40'tan fazla yükselmişse (geç kalındı).
 3. **Coin güvenliği:** Honeypot, açık mint/freeze yetkisi, en büyük 10 cüzdanın payı (> %50), geliştiricinin payı (> %15), düşük GeckoTerminal puanı, balinanın coinin yaratıcısı olması.
-4. **Cüzdan:** Toplam ≥ 200.000$ olmalı ve balina aldığının en az %70'ini hâlâ tutuyor olmalı. Daha önce iki kez zarar ettiren balina bir daha kopyalanmaz.
+4. **Cüzdan:** Toplam ≥ 50.000$ olmalı ve balina aldığının en az %70'ini hâlâ tutuyor olmalı. Daha önce iki kez zarar ettiren balina bir daha kopyalanmaz.
 5. **Güven puanı (0-100):** Alım büyüklüğü, cüzdan büyüklüğü, taze cüzdan, aynı coinde birden fazla balina, balinanın girişine yakınlık, likidite ve balinanın geçmiş karnesinden hesaplanır. Puana göre 6$, 10$ ya da 15$ ile girilir; 40'ın altı girilmez. Kasanın %15'i her zaman nakitte durur.
 6. **Çıkışlar** (pozisyonlar ~60 saniyede bir kontrol edilir):
    - Balina sattığı oranda bot da satar, balina çıkınca bot da çıkar. Balina ekleme yaparsa bot da 5$ ekler (en fazla 2 kez).

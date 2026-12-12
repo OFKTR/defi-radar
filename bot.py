@@ -53,19 +53,20 @@ DEFAULT_CONFIG = {
     "max_ekleme": 2,
     "max_acik_pozisyon": 6,
     # balina tanimi
-    "min_balina_alim_usd": 20000,
-    "min_balina_cuzdan_usd": 200000,
+    "min_balina_alim_usd": 5000,
+    "min_balina_cuzdan_usd": 50000,
     "taze_cuzdan_gun": 14,
-    "balina_son_alim_saat": 4,
+    "balina_son_alim_saat": 2,
     "max_balina_satis_orani": 0.35,
     "min_balina_tutma_orani": 0.7,
     # coin filtreleri
-    "min_likidite_usd": 30000,
+    "min_likidite_usd": 25000,
     "max_havuz_yasi_gun": 30,
     "max_top10_yuzde": 50,
     "max_gelistirici_yuzde": 15,
     "min_gt_puani": 15,
-    "max_kovalama_yuzde": 40,
+    "max_kovalama_yuzde": 50,
+    "max_hacim_likidite_kat": 60,
     # cikislar
     "kar_al_kat": 2.0,
     "kar_al_oran": 0.5,
@@ -648,15 +649,22 @@ def scan_pool(state, cfg, gt, rpc, p):
     trades = (res or {}).get("data", [])
     funnel(state, "taranan_havuz")
     mint = p["base"]
+    window_start = now_ts() - cfg["balina_son_alim_saat"] * 3600
     agg = {}
     for t in trades:
         a = t.get("attributes", {})
         w = a.get("tx_from_address")
         if not w:
             continue
-        d = agg.setdefault(w, {"buy": 0.0, "sell": 0.0, "buy_tok": 0.0, "sell_tok": 0.0, "son_alim": 0, "n_buy": 0, "pv_tok": 0.0})
+        d = agg.setdefault(w, {"buy": 0.0, "sell": 0.0, "buy_tok": 0.0, "sell_tok": 0.0, "son_alim": 0, "n_buy": 0,
+                               "pv_tok": 0.0, "sell24": 0.0})
         v = fnum(a.get("volume_in_usd"))
         ts = parse_iso(a.get("block_timestamp")) or 0
+        if a.get("kind") != "buy":
+            d["sell24"] += v
+        # sadece taze islemler sayilir: balina SIMDI topluyor mu?
+        if ts < window_start:
+            continue
         if a.get("kind") == "buy":
             d["buy"] += v
             d["n_buy"] += 1
@@ -674,8 +682,11 @@ def scan_pool(state, cfg, gt, rpc, p):
     for w, d in agg.items():
         if d["buy"] < cfg["min_balina_alim_usd"]:
             continue
-        # balinanin ortalama giris fiyati: islem anindaki USD fiyatlarindan
-        d["vwap"] = d["buy"] / d["pv_tok"] if d["pv_tok"] > 0 else (d["buy"] / d["buy_tok"] if d["buy_tok"] > 0 else 0)
+        # balinanin ortalama giris fiyati: iki yoldan hesaplanir, guncel fiyata tutarli olan secilir
+        cands = [x for x in ((d["buy"] / d["pv_tok"]) if d["pv_tok"] > 0 else 0,
+                             (d["buy"] / d["buy_tok"]) if d["buy_tok"] > 0 else 0) if x > 0]
+        d["vwap"] = min(cands, key=lambda x: abs(math.log(x / p["price"]))) if cands and p["price"] > 0 else 0
+        d["veri_tutarsiz"] = bool(d["vwap"]) and not (1 / 15 < p["price"] / d["vwap"] < 15)
         whales.append((w, d))
     whales.sort(key=lambda x: x[1]["buy"], reverse=True)
     funnel(state, "balina_adayi", len(whales))
@@ -766,9 +777,11 @@ def evaluate(state, cfg, gt, rpc, p, wallet, d, n_whales):
 
     # balina davranisi (islem listesinden, ucretsiz)
     reasons = []
-    if d["son_alim"] and now_ts() - d["son_alim"] > cfg["balina_son_alim_saat"] * 3600:
-        reasons.append(f"son alımı {cfg['balina_son_alim_saat']} saatten eski")
-    if d["sell"] > d["buy"] * cfg["max_balina_satis_orani"]:
+    if d.get("veri_tutarsiz"):
+        return reject(pool_sym, ["işlem fiyatları tutarsız (sahte hacim şüphesi)"])
+    if p["liq"] > 0 and p["vol24"] / p["liq"] > cfg["max_hacim_likidite_kat"]:
+        return reject(pool_sym, [f"hacim likiditenin {p['vol24'] / p['liq']:.0f} katı (sahte hacim şüphesi)"])
+    if d["sell"] > d["buy"] * cfg["max_balina_satis_orani"] or d.get("sell24", 0) > d["buy"] * 1.5:
         reasons.append("balina zaten satıyor")
     chase = (100 * (p["price"] / d["vwap"] - 1)) if d["vwap"] > 0 else 0
     if chase > cfg["max_kovalama_yuzde"]:
