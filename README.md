@@ -22,7 +22,8 @@ Her çalışma yaklaşık 7,5 dakika sürer. Bot bu sürede döngü halinde çal
    - Fiyat maliyetin 2 katına çıkınca yarısı satılır (ana para cebe girer).
    - 1,6 kattan sonra fiyat zirveden %35 düşerse kalan satılır (kâr korunur).
    - %50 zararda stop-loss, likidite %60 düşerse rug çıkışı, 10 gün dolunca kapanış.
-7. **Filtre karnesi:** Elenen ve yer/nakit olmadığı için girilmeyen coinler 48 saat gölgede izlenir. Panelde filtrelerin botu gerçekten koruyup korumadığı görülür.
+7. **İzlenen cüzdanlar:** Bot gerçek bir balinayı bulduğunda (fiyat çoktan kaçmış olsa bile) cüzdanını izleme listesine alır (en fazla 20). Bu cüzdanlar her ~90 saniyede kontrol edilir; yeni bir coine 1.500$ üstü alım yaptıklarında bot dakikalar içinde, balinanın fiyatına yakın girer.
+8. **Filtre karnesi:** Elenen ve yer/nakit olmadığı için girilmeyen coinler 48 saat gölgede izlenir. Panelde filtrelerin botu gerçekten koruyup korumadığı görülür.
 
 Sanal işlemlerde %1 komisyon, 0,05$ sabit ücret ve likiditeye göre fiyat kayması hesaba katılır.
 

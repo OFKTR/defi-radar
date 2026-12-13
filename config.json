@@ -37,5 +37,9 @@
   "max_calisma_saniye": 450,
   "golge_takip_saat": 48,
   "kendini_tetikle": true,
-  "max_hacim_likidite_kat": 60
+  "max_hacim_likidite_kat": 60,
+  "max_izlenen_cuzdan": 20,
+  "izleme_kontrol_saniye": 90,
+  "izlenen_min_alim_usd": 1500,
+  "izleme_puan_bonusu": 15
 }

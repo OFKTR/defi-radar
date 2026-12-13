@@ -148,6 +148,8 @@ details{margin-top:18px;background:var(--trench);border:1px solid var(--thermo);
 summary{cursor:pointer;font-weight:600}
 pre{white-space:pre-wrap;font:12.5px/1.55 ui-monospace,Menlo,monospace;color:var(--silt);margin:12px 0 0;max-height:420px;overflow:auto}
 
+.warn{margin-top:16px;background:#F2C14E14;border:1px solid #F2C14E66;border-radius:14px;padding:12px 16px;font-size:14px;color:var(--foam)}
+.warn b{color:var(--sonar)}
 .empty{padding:34px 20px;text-align:center;color:var(--silt);background:var(--trench);border:1px dashed var(--thermo);border-radius:16px}
 .empty b{display:block;color:var(--foam);font:600 16px/1.4 var(--display);margin-bottom:6px}
 .gain{color:var(--gain)}.loss{color:var(--loss)}
@@ -173,6 +175,8 @@ pre{white-space:pre-wrap;font:12.5px/1.55 ui-monospace,Menlo,monospace;color:var
     </div>
     <div class="status"><span class="dot" id="dot"></span><span id="status">Veriler yükleniyor</span></div>
   </header>
+
+  <div class="warn" id="rpcWarn" hidden></div>
 
   <section class="hero">
     <div class="sonar-box">
@@ -264,6 +268,11 @@ function render(){
   const mins=last?(Date.now()-last)/60000:999;
   $('#dot').className='dot '+(mins<25?'ok':mins<60?'slow':'dead');
   $('#status').textContent = mins<60 ? 'Son tarama '+ago(last) : 'Bot '+ago(last)+' taradı, GitHub Actions durmuş olabilir';
+  const rpc=st.rpc||{}, helius=(rpc.durum||{})['Helius'];
+  $('#rpcWarn').hidden = !(helius && helius!=='çalışıyor') && rpc.aktif!=='yok';
+  if(!$('#rpcWarn').hidden) $('#rpcWarn').innerHTML = rpc.aktif==='yok'
+    ? '<b>Solana bağlantısı kurulamıyor.</b> Bot balina cüzdanlarını kontrol edemiyor, bu yüzden işleme giremez.'
+    : `<b>Helius anahtarı çalışmıyor</b> (${esc(helius)}). Bot şimdilik Solana'nın genel bağlantısını kullanıyor; o da sık sık limite takılır. GitHub'da Settings → Secrets → HELIUS_API_KEY değerini helius.dev'deki anahtarla yeniden kaydet.`;
 
   /* hero */
   const [whole,cents]=usd(total).split(',');
@@ -274,12 +283,12 @@ function render(){
     [usd(st.nakit_usd),'boşta bekleyen nakit'],
     [usd(st.pozisyon_degeri||0),`${open.length} coinde duruyor`],
     [closed.length?`%${Math.round(100*wins/closed.length)}`:'—', closed.length?`${closed.length} kapanan işlemin kârlı olanı`:'henüz kapanan işlem yok'],
-    [Object.keys(st.balinalar||{}).length,'takip edilen balina'],
+    [Object.keys(st.izleme||{}).length,'izlenen balina cüzdanı'],
   ].map(([b,s])=>`<div class="fact"><b>${b}</b><span>${s}</span></div>`).join('');
 
   $('#cAcik').textContent=open.length||'';
   $('#cGecmis').textContent=closed.length||'';
-  $('#cBalina').textContent=Object.keys(st.balinalar||{}).length||'';
+  $('#cBalina').textContent=Object.keys(st.izleme||{}).length||'';
 
   drawSonar(open);
   drawCurve(st.equity||[],start);
@@ -371,7 +380,7 @@ function renderOpen(open){
 }
 
 const FILTERS=[['hepsi','Hepsi'],['islem','Sadece işlemler'],['red','Elenenler']];
-const GLYPH={al:['g-al','▲'],ekle:['g-ekle','+'],sat:['g-sat','▼'],karal:['g-gain','$'],balina:['g-balina','≈'],red:['g-red','×']};
+const GLYPH={al:['g-al','▲'],ekle:['g-ekle','+'],sat:['g-sat','▼'],karal:['g-gain','$'],izle:['g-al','◉'],balina:['g-balina','≈'],red:['g-red','×']};
 function renderFeed(){
   const all=S.sinyaller||[];
   const list=all.filter(s=>feedFilter==='hepsi'||(feedFilter==='red'?s.tur==='red':s.tur!=='red'));
@@ -396,10 +405,15 @@ function renderHistory(closed){
 
 function renderWhales(){
   const wl=Object.entries(S.balinalar||{}).sort((a,b)=>(b[1].cuzdan_usd||0)-(a[1].cuzdan_usd||0));
-  if(!wl.length){$('#balina').innerHTML=`<div class="empty"><b>Henüz balina yok</b>Eşikleri geçen ilk cüzdan bulunduğunda burada listelenecek.</div>`;return;}
-  $('#balina').innerHTML=`<div class="scroll"><table class="table"><thead><tr><th>Cüzdan</th><th class="num">Toplam değer</th><th class="num">SOL</th><th class="num">Stable</th><th>Cüzdan yaşı</th><th class="num">Girdiği coin</th><th>Bota karnesi</th><th>Son görülme</th></tr></thead><tbody>
+  const iz=Object.entries(S.izleme||{}).sort((a,b)=>(b[1].eklenme_ts||0)-(a[1].eklenme_ts||0));
+  const izHtml = iz.length ? `<div class="scroll" style="margin-bottom:22px"><table class="table"><thead><tr><th>Cüzdan</th><th>Nerede bulundu</th><th>İzlemeye alındı</th><th class="num">Yakalanan alım</th><th>Son kontrol</th><th>Bota karnesi</th></tr></thead><tbody>
+    ${iz.map(([w,d])=>`<tr><td><a href="https://solscan.io/account/${esc(w)}" target="_blank" rel="noopener">${short(w)}</a></td><td>${esc(d.kaynak)}: ${esc(d.neden)}</td><td>${ago((d.eklenme_ts||0)*1000)}</td><td class="num">${d.yakalanan||0}</td><td>${d.son_kontrol?ago(d.son_kontrol*1000):'henüz yok'}</td><td>${karne(w)}</td></tr>`).join('')}
+    </tbody></table></div>` : `<div class="empty" style="margin-bottom:22px"><b>İzlenen cüzdan yok</b>Bot gerçek bir balina bulduğunda cüzdanını buraya ekler ve bir sonraki alımını dakikalar içinde kopyalar.</div>`;
+  const head=`<p class="howto" style="margin:0 0 12px">Bot gerçek balinaları geç bile yakalasa izlemeye alır. Bu cüzdanlar yeni bir coin aldığında bot ~1,5 dakika içinde görür ve erkenden girer.</p><div class="h3" style="margin-top:0">İzlenen cüzdanlar (${iz.length}/${(S.ayarlar||{}).max_izlenen_cuzdan||20})</div>`;
+  const all = wl.length?`<div class="h3">Bulunan tüm balinalar</div><div class="scroll"><table class="table"><thead><tr><th>Cüzdan</th><th class="num">Toplam değer</th><th class="num">SOL</th><th class="num">Stable</th><th>Cüzdan yaşı</th><th class="num">Girdiği coin</th><th>Bota karnesi</th><th>Son görülme</th></tr></thead><tbody>
     ${wl.map(([w,d])=>`<tr><td><a href="https://solscan.io/account/${esc(w)}" target="_blank" rel="noopener">${short(w)}</a>${d.taze?'<span class="fresh">taze</span>':''}</td><td class="num">${usdK(d.cuzdan_usd)}</td><td class="num">${(d.sol||0).toLocaleString('tr-TR')}</td><td class="num">${usdK(d.stable)}</td><td>${d.yas_gun!=null?d.yas_gun.toLocaleString('tr-TR')+' gün':'eski cüzdan'}</td><td class="num">${(d.coinler||[]).length}</td><td>${karne(w)}</td><td>${clock(d.son_gorulme)}</td></tr>`).join('')}
-    </tbody></table></div>`;
+    </tbody></table></div>`:'';
+  $('#balina').innerHTML=head+izHtml+all;
 }
 
 function karne(w){
@@ -409,7 +423,7 @@ function karne(w){
 
 function renderFilters(){
   const h=S.huni||{};
-  const steps=[[h.taranan_havuz||0,'havuz tarandı'],[h.balina_adayi||0,'büyük alım bulundu'],[h.gercek_balina||0,'gerçek balina çıktı'],[h.alim||0,'işleme girildi']];
+  const steps=[[h.taranan_havuz||0,'havuz tarandı'],[h.balina_adayi||0,'büyük alım bulundu'],[h.gercek_balina||0,'gerçek balina çıktı'],[h.izlenen_alim||0,'izlenen cüzdan alım yaptı'],[h.alim||0,'işleme girildi']];
   const reasons=Object.entries(h).filter(([k])=>k.startsWith('neden:')).map(([k,v])=>[k.slice(6),v]).sort((a,b)=>b[1]-a[1]).slice(0,8);
   const live=Object.values(S.golge||{}).sort((a,b)=>b.ts-a.ts);
   const done=S.golge_sonuc||[];
@@ -451,6 +465,7 @@ function renderSettings(){
     [`${a.balina_son_alim_saat} saat`,'balinanın son alımı bundan eskiyse sinyal bayat sayılır'],
     [`%${a.max_top10_yuzde} ve %${a.max_gelistirici_yuzde}`,'en büyük 10 cüzdanın ve geliştiricinin en fazla payı'],
     [usdK(a.min_likidite_usd),'havuzda olması gereken en az likidite'],
+    [`${a.max_izlenen_cuzdan} cüzdan`,`izlenir, ${a.izleme_kontrol_saniye} sn'de bir kontrol edilir, ${usdK(a.izlenen_min_alim_usd)} üstü alımlar kopyalanır`],
     [`%${a.komisyon_yuzde} + ${usd(a.sabit_islem_ucreti_usd)}`,'her alım ve satışta düşülen sanal masraf'],
   ];
   $('#ayar').innerHTML=`
